@@ -70,7 +70,7 @@ public class DockerSandboxImpl implements CodeSandbox {
             case "java":
             default:
                 suffix = ".java";
-                dockerImage = "openjdk:17-alpine";  // Java 评测镜像
+                dockerImage = "eclipse-temurin:17-jdk-alpine";  // Java 评测镜像
                 runCommand = "javac -encoding utf-8 /app/Main.java && java -cp /app Main < /app/input.txt";
                 break;
         }
