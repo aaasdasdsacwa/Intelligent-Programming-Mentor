@@ -11,6 +11,7 @@ import com.tutor.smart.mapper.AssessmentMapper;
 import com.tutor.smart.mapper.AssessmentQuestionMapper;
 import com.tutor.smart.mapper.AssessmentRecordMapper;
 import com.tutor.smart.mapper.UserSkillProfileMapper;
+import com.tutor.smart.model.dto.AssessmentAnswerItem;
 import com.tutor.smart.model.dto.AssessmentSubmitRequest;
 import com.tutor.smart.model.entity.Assessment;
 import com.tutor.smart.model.entity.AssessmentQuestion;
@@ -26,6 +27,7 @@ import com.tutor.smart.model.vo.ThemeResultVO;
 import com.tutor.smart.model.vo.UserProfileVO;
 import com.tutor.smart.service.AiJudgeService;
 import com.tutor.smart.service.AssessmentService;
+import com.tutor.smart.service.MasteryService;
 import com.tutor.smart.service.UserProfileService;
 import com.tutor.smart.service.UserService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -35,7 +37,6 @@ import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
-import java.io.Serializable;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -72,6 +73,9 @@ public class AssessmentServiceImpl extends ServiceImpl<AssessmentRecordMapper, A
 
     @Autowired
     private UserService userService;
+
+    @Autowired
+    private MasteryService masteryService;
 
     @Autowired
     private AiJudgeService aiJudgeService;
@@ -143,7 +147,7 @@ public class AssessmentServiceImpl extends ServiceImpl<AssessmentRecordMapper, A
             throw new BusinessException(ErrorCode.OPERATION_ERROR, "测评已完成");
         }
 
-        List<AnswerItem> answers = parseAnswers(record.getAnswerJson());
+        List<AssessmentAnswerItem> answers = parseAnswers(record.getAnswerJson());
         AssessmentLanguage language = AssessmentLanguage.byTag(record.getLanguage());
         if (answers.size() >= language.totalQuestions()) {
             throw new BusinessException(ErrorCode.OPERATION_ERROR, "测评已完成");
@@ -154,7 +158,7 @@ public class AssessmentServiceImpl extends ServiceImpl<AssessmentRecordMapper, A
             throw new BusinessException(ErrorCode.OPERATION_ERROR, "测评已完成");
         }
 
-        List<Long> answeredIds = answers.stream().map(AnswerItem::getQid).toList();
+        List<Long> answeredIds = answers.stream().map(AssessmentAnswerItem::getQid).toList();
         AssessmentQuestion question = selectQuestion(record, target, answeredIds, answers.size());
 
         return buildQuestionVO(question, answers, target, language.totalQuestions());
@@ -168,12 +172,12 @@ public class AssessmentServiceImpl extends ServiceImpl<AssessmentRecordMapper, A
 
         AssessmentRecord record = checkAndGetRecord(submitRequest.getRecordId(), userId);
 
-        List<AnswerItem> answers = parseAnswers(record.getAnswerJson());
+        List<AssessmentAnswerItem> answers = parseAnswers(record.getAnswerJson());
         AssessmentLanguage language = AssessmentLanguage.byTag(record.getLanguage());
 
         // 1. 幂等重放：该题已作答 → 直接返回已存判分（不重复判分、不消耗 AI 配额）
         //    放在完成状态检查之前：最后一题提交后的网络重试也能拿到原始反馈，而不是报"已完成"
-        Optional<AnswerItem> existing = answers.stream()
+        Optional<AssessmentAnswerItem> existing = answers.stream()
                 .filter(a -> submitRequest.getQuestionId().equals(a.getQid()))
                 .findFirst();
         if (existing.isPresent()) {
@@ -199,7 +203,7 @@ public class AssessmentServiceImpl extends ServiceImpl<AssessmentRecordMapper, A
 
         // 3. 判分
         GradedResult graded = grade(submitted, submitRequest.getAnswer());
-        AnswerItem item = new AnswerItem();
+        AssessmentAnswerItem item = new AssessmentAnswerItem();
         item.setQid(submitted.getId());
         item.setTheme(submitted.getTheme());
         item.setType(submitted.getType());
@@ -250,7 +254,7 @@ public class AssessmentServiceImpl extends ServiceImpl<AssessmentRecordMapper, A
             throw new BusinessException(ErrorCode.OPERATION_ERROR, "测评尚未完成");
         }
 
-        List<AnswerItem> answers = parseAnswers(record.getAnswerJson());
+        List<AssessmentAnswerItem> answers = parseAnswers(record.getAnswerJson());
         List<ThemeResultVO> themeResults = calcThemeResults(answers, AssessmentLanguage.byTag(record.getLanguage()));
 
         AssessmentResultVO vo = new AssessmentResultVO();
@@ -293,9 +297,9 @@ public class AssessmentServiceImpl extends ServiceImpl<AssessmentRecordMapper, A
      * 推导下一题槽位：语言内主题固定轮换，主题内题型顺序 选择→选择→判断→简答；
      * 选择题第 2 题难度按第 1 题对错 ±1 档
      */
-    private NextTarget deriveNextTarget(List<AnswerItem> answers, String startLevel, AssessmentLanguage language) {
+    private NextTarget deriveNextTarget(List<AssessmentAnswerItem> answers, String startLevel, AssessmentLanguage language) {
         for (AssessmentLanguage.Theme theme : language.getThemes()) {
-            List<AnswerItem> themeAnswers = answers.stream()
+            List<AssessmentAnswerItem> themeAnswers = answers.stream()
                     .filter(a -> theme.getTag().equals(a.getTheme()))
                     .toList();
             if (themeAnswers.size() < AssessmentLanguage.QUESTIONS_PER_THEME) {
@@ -306,7 +310,7 @@ public class AssessmentServiceImpl extends ServiceImpl<AssessmentRecordMapper, A
                     if (themeAnswers.isEmpty()) {
                         difficulty = startLevel;
                     } else {
-                        AnswerItem last = themeAnswers.get(themeAnswers.size() - 1);
+                        AssessmentAnswerItem last = themeAnswers.get(themeAnswers.size() - 1);
                         difficulty = adjustDifficulty(last.getDifficulty(), Boolean.TRUE.equals(last.getCorrect()));
                     }
                 } else {
@@ -403,11 +407,11 @@ public class AssessmentServiceImpl extends ServiceImpl<AssessmentRecordMapper, A
     /**
      * 主题掌握度：加权得分/加权总分（easy=1/medium=2/hard=3，简答按 medium 权重折算）
      */
-    private ThemeResultVO calcThemeResult(AssessmentLanguage.Theme theme, List<AnswerItem> themeAnswers) {
+    private ThemeResultVO calcThemeResult(AssessmentLanguage.Theme theme, List<AssessmentAnswerItem> themeAnswers) {
         double earned = 0;
         double total = 0;
         int correctCount = 0;
-        for (AnswerItem a : themeAnswers) {
+        for (AssessmentAnswerItem a : themeAnswers) {
             if ("short_answer".equals(a.getType())) {
                 earned += (a.getScore() / 100.0) * DIFFICULTY_WEIGHT.get("medium");
                 total += DIFFICULTY_WEIGHT.get("medium");
@@ -434,10 +438,10 @@ public class AssessmentServiceImpl extends ServiceImpl<AssessmentRecordMapper, A
         return vo;
     }
 
-    private List<ThemeResultVO> calcThemeResults(List<AnswerItem> answers, AssessmentLanguage language) {
+    private List<ThemeResultVO> calcThemeResults(List<AssessmentAnswerItem> answers, AssessmentLanguage language) {
         List<ThemeResultVO> results = new ArrayList<>();
         for (AssessmentLanguage.Theme theme : language.getThemes()) {
-            List<AnswerItem> themeAnswers = answers.stream()
+            List<AssessmentAnswerItem> themeAnswers = answers.stream()
                     .filter(a -> theme.getTag().equals(a.getTheme()))
                     .toList();
             results.add(calcThemeResult(theme, themeAnswers));
@@ -445,10 +449,10 @@ public class AssessmentServiceImpl extends ServiceImpl<AssessmentRecordMapper, A
         return results;
     }
 
-    private int calcTotalScore(List<AnswerItem> answers) {
+    private int calcTotalScore(List<AssessmentAnswerItem> answers) {
         double earned = 0;
         double total = 0;
-        for (AnswerItem a : answers) {
+        for (AssessmentAnswerItem a : answers) {
             if ("short_answer".equals(a.getType())) {
                 earned += (a.getScore() / 100.0) * DIFFICULTY_WEIGHT.get("medium");
                 total += DIFFICULTY_WEIGHT.get("medium");
@@ -466,7 +470,7 @@ public class AssessmentServiceImpl extends ServiceImpl<AssessmentRecordMapper, A
     /**
      * 最后一题收尾：计算掌握度 → 写能力画像 → 生成 AI 摘要 → 记录完成状态
      */
-    private void finishAssessment(AssessmentRecord record, List<AnswerItem> answers) {
+    private void finishAssessment(AssessmentRecord record, List<AssessmentAnswerItem> answers) {
         List<ThemeResultVO> themeResults = calcThemeResults(answers, AssessmentLanguage.byTag(record.getLanguage()));
         int totalScore = calcTotalScore(answers);
         record.setScore(totalScore);
@@ -495,6 +499,13 @@ public class AssessmentServiceImpl extends ServiceImpl<AssessmentRecordMapper, A
         } catch (Exception e) {
             // 画像写入失败不影响测评记录落库，结果页仍可按 answer_json 重算
             log.error("能力画像写入失败, userId: {}, recordId: {}", record.getUserId(), record.getId(), e);
+        }
+
+        // 知识点掌握度初始化（失败不阻断测评落库，掌握度页懒迁移兜底）
+        try {
+            masteryService.writeFromAssessment(record.getUserId(), answers);
+        } catch (Exception e) {
+            log.error("知识点掌握度写入失败, userId: {}, recordId: {}", record.getUserId(), record.getId(), e);
         }
     }
 
@@ -547,7 +558,7 @@ public class AssessmentServiceImpl extends ServiceImpl<AssessmentRecordMapper, A
 
     // ==================== VO 装配 ====================
 
-    private AssessmentQuestionVO buildQuestionVO(AssessmentQuestion question, List<AnswerItem> answers, NextTarget target, int totalCount) {
+    private AssessmentQuestionVO buildQuestionVO(AssessmentQuestion question, List<AssessmentAnswerItem> answers, NextTarget target, int totalCount) {
         AssessmentQuestionVO vo = new AssessmentQuestionVO();
         vo.setQuestionId(question.getId());
         vo.setTheme(question.getTheme());
@@ -573,7 +584,7 @@ public class AssessmentServiceImpl extends ServiceImpl<AssessmentRecordMapper, A
         return vo;
     }
 
-    private AssessmentSubmitVO buildReplayVO(AssessmentRecord record, List<AnswerItem> answers, AnswerItem stored) {
+    private AssessmentSubmitVO buildReplayVO(AssessmentRecord record, List<AssessmentAnswerItem> answers, AssessmentAnswerItem stored) {
         AssessmentQuestion question = questionMapper.selectById(stored.getQid());
         AssessmentSubmitVO vo = new AssessmentSubmitVO();
         vo.setRecordId(record.getId());
@@ -603,7 +614,7 @@ public class AssessmentServiceImpl extends ServiceImpl<AssessmentRecordMapper, A
         return record;
     }
 
-    private List<AnswerItem> parseAnswers(String answerJson) {
+    private List<AssessmentAnswerItem> parseAnswers(String answerJson) {
         if (StringUtils.isBlank(answerJson)) {
             return new ArrayList<>();
         }
@@ -613,14 +624,14 @@ public class AssessmentServiceImpl extends ServiceImpl<AssessmentRecordMapper, A
             if (array == null) {
                 return new ArrayList<>();
             }
-            return array.toList(AnswerItem.class);
+            return array.toList(AssessmentAnswerItem.class);
         } catch (Exception e) {
             log.error("answer_json 解析失败", e);
             throw new BusinessException(ErrorCode.SYSTEM_ERROR, "测评数据异常");
         }
     }
 
-    private String buildAnswerJson(String startLevel, List<AnswerItem> answers) {
+    private String buildAnswerJson(String startLevel, List<AssessmentAnswerItem> answers) {
         JSONObject json = new JSONObject();
         json.set("startLevel", startLevel);
         json.set("answers", answers);
@@ -660,23 +671,6 @@ public class AssessmentServiceImpl extends ServiceImpl<AssessmentRecordMapper, A
     }
 
     // ==================== 内部数据类 ====================
-
-    /**
-     * 单题作答明细（answer_json.answers 元素）
-     */
-    @Data
-    public static class AnswerItem implements Serializable {
-        private static final long serialVersionUID = 1L;
-
-        private Long qid;
-        private String theme;
-        private String type;
-        private String difficulty;
-        private String answer;
-        private Boolean correct;
-        private Integer score;
-        private String aiReason;
-    }
 
     /**
      * 出题槽位目标（主题 + 题型 + 难度）

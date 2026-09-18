@@ -46,6 +46,10 @@
 | `JudgeController` / `JudgeService(Impl)` / `sandbox/DockerSandboxImpl` | Docker 5 语言判题（128MB/单核/禁网/5s TLE）、输出归一化比对、自拟输入调试 `/judge/run`、AC 联动路线进度 | 阶段 7 拆分 `judge_record` 明细、判题参数化（`time_limit_ms`/`memory_limit_mb`） |
 | `QaController` / `QaService(Impl)` | 多轮问答；Redis List `tutor:chat_history:{userId}`（保留 10 条、TTL 1h，故障降级单轮） | 阶段 6 升级 AI 导师（渐进式提示）；阶段 8 迁 `ai_chat_session`/`ai_chat_message` 表 |
 | `ReviewController` / `ReviewService(Impl)` | SSE 流式代码诊断（`/review/stream`，SseEmitter 2min） | 阶段 6 并入"代码分析"页面 |
+| `UserProfileController` / `AssessmentController`（阶段 2 新增） | 画像读写、自适应测评状态机（按语言出题/中断恢复/乐观锁防护）、简答 AI 判分降级链、能力画像生成 | 阶段 4 起作为个性化推荐与路线调整的数据源 |
+| `KnowledgeController` / `KnowledgeService(Impl)`（阶段 3 新增） | 知识树（`/knowledge/tree`，5 语言→24 主题→108 知识点）、知识点详情（依赖关系/资源/关联章节/当前用户掌握度） | 阶段 5 在详情页挂关联题目；阶段 6 渐进提示按知识点定位 |
+| `MasteryController` / `MasteryService(Impl)`（阶段 3 新增） | 掌握度总览（`/mastery/overview`，含老用户懒迁移）；测评收尾按题→知识点加权折算 upsert（覆盖语义） | 阶段 5 起行为增量重算（练习/编程结果）；阶段 7 热力图与学习报告数据源 |
+| `CourseController` / `CourseService(Impl)`（阶段 3 新增） | 课程列表/详情（章节 Markdown 原文内嵌，前端 marked 渲染） | 阶段 4 按掌握度推荐课程；阶段 7 学习记录联动 |
 | `common/*` | BaseResponse/ResultUtils/ErrorCode/BusinessException/GlobalExceptionHandler | 通用层保留 |
 | `config/*` | AiConfig（双模型 Bean）、DockerClientConfig、MybatisPlusConfig | 保留；`config.java` 空壳类阶段 2 顺手删除/重命名 |
 | `model/entity|dto|vo`、`mapper/*` | 5 实体 + 5 空 Mapper（MyBatis-Plus） | 随 03 文档表演进同步扩展 |

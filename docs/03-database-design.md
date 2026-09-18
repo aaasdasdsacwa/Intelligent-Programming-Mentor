@@ -3,6 +3,7 @@
 > 第一阶段设计定稿：28 张表（现有 5 张 + 新建 23 张）。
 > 各阶段按第 5 节计划执行 DDL，落盘到 `db/phaseN_*.sql`；已落库的表标注 ✅。
 > 进度：阶段 2（能力评估与画像）5 张表 ✅ 已建（2026-09-18，`db/phase2_tables.sql`，含 216 道种子题：Java 72 + Python/C++/Go/JavaScript 各 36）。
+> 进度：阶段 3（知识体系与掌握度）7 张表 ✅ 已建（2026-09-18，`db/phase3_tables.sql`，含 30 分类 + 108 知识点 + 96 依赖关系 + 5 课 20 章 22 资源种子，并回填 assessment_question.knowledge_point_id）。
 
 ## 1. 设计约定
 
@@ -53,7 +54,7 @@
 
 ### 3.2 【知识体系】3 张（阶段 3）
 
-**knowledge_category** — 知识分类，树形
+**knowledge_category** — 知识分类，树形 ✅（2026-09-18 已落库，30 条种子：虚拟根 → 5 语言 → 24 主题）
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
@@ -63,22 +64,25 @@
 | sort | INT | 排序权重 |
 | icon | VARCHAR(50) | 图标名 |
 | description | VARCHAR(255) | 描述 |
-| + 公共列 | | |
+| + 公共列 | | KEY `idx_parent_id` |
 
-**knowledge_point** — 知识点（全系统掌握度计算的最小单位，字段一次设计到位）
+**knowledge_point** — 知识点（全系统掌握度计算的最小单位，字段一次设计到位）✅（2026-09-18 已落库，108 条种子对齐测评题库 knowledge_tag）
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | id | BIGINT | 主键 |
 | category_id | BIGINT | 所属分类 |
+| tag | VARCHAR(100) UNIQUE | 知识点 tag（题库 knowledge_tag 原文，阶段 4/5 映射键） |
 | name | VARCHAR(100) | 知识点名（如 CAS） |
 | description | TEXT | 详细说明 |
 | difficulty | VARCHAR(20) | easy/medium/hard |
-| sort | INT | 排序 |
+| sort | INT | 主题内学习顺序 |
 | status | TINYINT | 0 草稿 / 1 启用 |
-| + 公共列 | | KEY `idx_category_id` |
+| + 公共列 | | UNIQUE `uk_tag`(tag)、KEY `idx_category_id` |
 
-**knowledge_relation** — 知识点依赖关系（前置/包含/相关）
+> 修订说明：原设计无 `tag` 列。阶段 4 path_node.matched_tag ↔ 知识点、阶段 5 problem.tags ↔ 知识点均以 tag 为映射键，且回填 `assessment_question.knowledge_point_id` 依赖 JOIN，故建表时一次到位补上（UNIQUE 防种子重复）。
+
+**knowledge_relation** — 知识点依赖关系（前置/包含/相关）✅（2026-09-18 已落库，96 条种子：主题内前置链 84 + 跨主题 4 + 相关 8）
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
@@ -90,7 +94,7 @@
 
 ### 3.3 【课程资源】3 张（阶段 3）
 
-**course** — 课程
+**course** — 课程 ✅（2026-09-18 已落库，5 门综合课种子覆盖 5 语言：Java 核心基础 / Python 基础入门 / C++ 基础入门 / Go 基础入门 / JavaScript 基础入门）
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
@@ -103,7 +107,7 @@
 | status | TINYINT | 0 未发布 / 1 已发布 |
 | + 公共列 | | KEY `idx_point_id` |
 
-**course_chapter** — 课程章节
+**course_chapter** — 课程章节 ✅（2026-09-18 已落库，20 章 Markdown 讲义种子：每门课 4 章）
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
@@ -115,7 +119,7 @@
 | resource_id | BIGINT NULL | 关联学习资源（可空） |
 | + 公共列 | | KEY `idx_course_id` |
 
-**learning_resource** — 学习资源（视频/文章/PDF/外链）
+**learning_resource** — 学习资源（视频/文章/PDF/外链）✅（2026-09-18 已落库，22 条外链资源种子；点详情关联章节经 chapter.resource_id → resource.knowledge_point_id 链条推导）
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
@@ -183,19 +187,21 @@
 
 ### 3.5 【能力模型】2 张（阶段 2/3）
 
-**user_knowledge_mastery** — 用户知识点掌握度（阶段 3，系统核心表）
+**user_knowledge_mastery** — 用户知识点掌握度（阶段 3，系统核心表）✅（2026-09-18 已落库）
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | id | BIGINT | 主键 |
 | user_id | BIGINT | 用户 |
 | knowledge_point_id | BIGINT | 知识点 |
-| mastery_level | TINYINT | 掌握度 0-100（算法综合：正确率/难度/错误次数/近期表现/编程结果） |
-| correct_count | INT | 累计答对次数 |
-| wrong_count | INT | 累计答错次数 |
+| mastery_level | TINYINT | 掌握度 0-100（最近一次测评逐题加权折算，覆盖语义；阶段 5 起行为增量重算，算法综合：正确率/难度/错误次数/近期表现/编程结果） |
+| correct_count | INT | 累计答对次数（测评折算值） |
+| wrong_count | INT | 累计答错次数（测评折算值） |
 | last_learn_time | DATETIME NULL | 最近学习时间 |
 | last_practice_time | DATETIME NULL | 最近练习时间 |
 | + 公共列 | | UNIQUE `uk_user_point`(user_id, knowledge_point_id) |
+
+> 初始化链路（已实现）：测评收尾 `finishAssessment` 按 answer_json 逐题 → 题 → knowledge_point_id 折算写入；阶段 3 上线前的老用户由 `GET /mastery/overview` 懒迁移（查最近一次已完成记录推导并持久化）。
 
 **user_skill_profile** — 用户能力画像（阶段 2）✅（2026-09-18 已落库；skills_json/radar_json 定稿 JSON 列，summary 为 TEXT）
 
@@ -371,7 +377,7 @@
 | 阶段 | 建表（张数） | 改表 |
 |---|---|---|
 | 2 能力评估与画像 ✅ | user_profile、assessment、assessment_question、assessment_record、user_skill_profile（5，已落盘 phase2_tables.sql） | — |
-| 3 知识体系与掌握度 | knowledge_category、knowledge_point、knowledge_relation、course、course_chapter、learning_resource、user_knowledge_mastery（7） | — |
+| 3 知识体系与掌握度 ✅ | knowledge_category、knowledge_point（+tag）、knowledge_relation、course、course_chapter、learning_resource、user_knowledge_mastery（7，已落盘 phase3_tables.sql） | — |
 | 4 动态学习路径 | learning_record、study_session、path_adjustment_record（3） | ALTER learning_path(+status,+progress)、ALTER path_node(+knowledge_point_id) |
 | 5 智能练习 | problem_knowledge、wrong_question（2） | ALTER problem(+accepted_count,+submit_count) |
 | 6 AI 助手升级 | ai_chat_session、ai_chat_message、ai_analysis_record（3） | — |
@@ -391,3 +397,4 @@
 | 脚本 | 内容 | 执行时间 |
 |---|---|---|
 | `db/phase2_tables.sql` | 5 建表 + assessment 种子 1 条 + 题目种子 216 条（Java 72 + 4 语言各 36；固定 id + INSERT IGNORE 幂等 + language 列幂等迁移） | 2026-09-18 ✅ |
+| `db/phase3_tables.sql` | 7 建表 + 分类种子 30 + 知识点种子 108（tag 对齐题库）+ 依赖关系 96 + 课程 5/章节 20（Markdown 讲义，5 语言各 4 章）/资源 22 + 回填 assessment_question.knowledge_point_id（按 tag JOIN，幂等） | 2026-09-18 ✅ |

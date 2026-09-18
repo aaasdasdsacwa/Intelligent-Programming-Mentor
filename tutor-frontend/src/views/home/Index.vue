@@ -1,8 +1,8 @@
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, onActivated } from 'vue'
 import { useRouter } from 'vue-router'
 import axios from 'axios'
-import { Compass, Trophy, ArrowRight, Close } from '@element-plus/icons-vue'
+import { Compass, Trophy, ArrowRight, Close, Collection, DataAnalysis, Reading } from '@element-plus/icons-vue'
 
 const router = useRouter()
 
@@ -37,12 +37,21 @@ const fetchData = async () => {
 const goAssessment = () => router.push('/workspace/ability/assessment')
 const goProfile = () => router.push('/workspace/ability/profile')
 
+// 学习入口（第三阶段新增）
+const entryCards = [
+  { key: 'knowledge', title: '知识体系', desc: '浏览 5 语言 24 主题 108 知识点与依赖关系', icon: Collection, path: '/workspace/study/knowledge' },
+  { key: 'mastery', title: '知识点掌握度', desc: '掌握度热力图与明细，测评后自动生成', icon: DataAnalysis, path: '/workspace/ability/mastery' },
+  { key: 'courses', title: '课程中心', desc: '体系化课程与章节讲义，配套学习资源', icon: Reading, path: '/workspace/study/courses' }
+]
+const goEntry = (path) => router.push(path)
+
 const dismissBanner = () => {
   localStorage.setItem('hide_assessment_banner', '1')
   bannerHidden.value = true
 }
 
-onMounted(fetchData)
+// keep-alive 页面：仅用 onActivated 保证每次切回刷新（避免 mounted+activated 双请求）
+onActivated(fetchData)
 </script>
 
 <template>
@@ -113,6 +122,23 @@ onMounted(fetchData)
             </el-tag>
           </div>
         </div>
+      </div>
+    </div>
+
+    <!-- 学习入口 -->
+    <div class="entry-grid">
+      <div
+          v-for="card in entryCards"
+          :key="card.key"
+          class="entry-card"
+          @click="goEntry(card.path)"
+      >
+        <el-icon class="entry-icon" :size="22"><component :is="card.icon" /></el-icon>
+        <div class="entry-body">
+          <div class="entry-title">{{ card.title }}</div>
+          <div class="entry-desc">{{ card.desc }}</div>
+        </div>
+        <el-icon class="entry-arrow" :size="14"><ArrowRight /></el-icon>
       </div>
     </div>
 
@@ -244,5 +270,60 @@ onMounted(fetchData)
 .skill-name {
   font-size: 13px;
   color: #334155;
+}
+
+.entry-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 16px;
+}
+
+.entry-card {
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 18px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.entry-card:hover {
+  border-color: #3b82f6;
+  box-shadow: 0 4px 14px rgba(59, 130, 246, 0.12);
+  transform: translateY(-2px);
+}
+
+.entry-icon {
+  color: #3b82f6;
+  background: #eff6ff;
+  border-radius: 10px;
+  padding: 10px;
+  flex-shrink: 0;
+}
+
+.entry-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.entry-title {
+  font-size: 15px;
+  font-weight: 500;
+  color: #0f172a;
+  margin-bottom: 4px;
+}
+
+.entry-desc {
+  font-size: 12px;
+  color: #64748b;
+  line-height: 1.5;
+}
+
+.entry-arrow {
+  color: #cbd5e1;
+  flex-shrink: 0;
 }
 </style>
