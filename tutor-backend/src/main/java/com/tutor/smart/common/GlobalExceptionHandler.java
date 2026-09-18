@@ -1,4 +1,4 @@
-package com.tutor.smart.common.exception;
+package com.tutor.smart.common;
 
 import com.tutor.smart.common.BaseResponse;
 import com.tutor.smart.common.BusinessException;
