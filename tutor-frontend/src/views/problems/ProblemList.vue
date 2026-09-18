@@ -75,7 +75,7 @@ const handleReset = () => {
     tags: ''
   }
   if (route.query.tag) {
-    router.push('/workspace/problems')
+    router.push('/workspace/practice/problems')
   } else {
     fetchProblemList()
   }
@@ -83,7 +83,7 @@ const handleReset = () => {
 
 const handleClearTagFilter = () => {
   queryForm.value.tags = ''
-  router.push('/workspace/problems')
+  router.push('/workspace/practice/problems')
 }
 
 const handleGoPractice = (problemId) => {

@@ -328,7 +328,7 @@ onBeforeUnmount(() => {
   <div class="problem-detail-workspace" v-if="problem">
     <!-- 头部简洁工作台栏 -->
     <header class="work-header">
-      <div class="header-left" @click="router.push('/workspace/problems')" style="cursor:pointer">
+      <div class="header-left" @click="router.push('/workspace/practice/problems')" style="cursor:pointer">
         <el-icon size="20" color="#3b82f6"><ArrowLeft /></el-icon>
         <span class="back-link">退出练习并返回题库</span>
       </div>
