@@ -1,0 +1,712 @@
+package com.tutor.smart.service.impl;
+
+import cn.hutool.json.JSONArray;
+import cn.hutool.json.JSONObject;
+import cn.hutool.json.JSONUtil;
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.tutor.smart.common.BusinessException;
+import com.tutor.smart.common.ErrorCode;
+import com.tutor.smart.mapper.AssessmentMapper;
+import com.tutor.smart.mapper.AssessmentQuestionMapper;
+import com.tutor.smart.mapper.AssessmentRecordMapper;
+import com.tutor.smart.mapper.UserSkillProfileMapper;
+import com.tutor.smart.model.dto.AssessmentSubmitRequest;
+import com.tutor.smart.model.entity.Assessment;
+import com.tutor.smart.model.entity.AssessmentQuestion;
+import com.tutor.smart.model.entity.AssessmentRecord;
+import com.tutor.smart.model.entity.UserSkillProfile;
+import com.tutor.smart.model.enums.AssessmentLanguage;
+import com.tutor.smart.model.vo.AssessmentQuestionVO;
+import com.tutor.smart.model.vo.AssessmentResultVO;
+import com.tutor.smart.model.vo.AssessmentStartVO;
+import com.tutor.smart.model.vo.AssessmentStatusVO;
+import com.tutor.smart.model.vo.AssessmentSubmitVO;
+import com.tutor.smart.model.vo.ThemeResultVO;
+import com.tutor.smart.model.vo.UserProfileVO;
+import com.tutor.smart.service.AiJudgeService;
+import com.tutor.smart.service.AssessmentService;
+import com.tutor.smart.service.UserProfileService;
+import com.tutor.smart.service.UserService;
+import jakarta.servlet.http.HttpServletRequest;
+import lombok.Data;
+import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang3.StringUtils;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+
+import java.io.Serializable;
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+
+/**
+ * 能力测评服务实现类
+ * 核心：answer_json 渐进追加 + 纯函数推导下一题（自适应难度）+ 掌握度计算 + 能力画像生成
+ */
+@Service
+@Slf4j
+public class AssessmentServiceImpl extends ServiceImpl<AssessmentRecordMapper, AssessmentRecord> implements AssessmentService {
+
+    /** 难度权重 */
+    private static final Map<String, Integer> DIFFICULTY_WEIGHT = Map.of("easy", 1, "medium", 2, "hard", 3);
+
+    private static final List<String> DIFFICULTY_ORDER = List.of("easy", "medium", "hard");
+
+    @Autowired
+    private AssessmentMapper assessmentMapper;
+
+    @Autowired
+    private AssessmentQuestionMapper questionMapper;
+
+    @Autowired
+    private UserSkillProfileMapper skillProfileMapper;
+
+    @Autowired
+    private UserProfileService userProfileService;
+
+    @Autowired
+    private UserService userService;
+
+    @Autowired
+    private AiJudgeService aiJudgeService;
+
+    // ==================== 对外接口 ====================
+
+    @Override
+    public AssessmentStartVO start(HttpServletRequest request) {
+        Long userId = userService.getLoginUser(request).getId();
+
+        // 1. 必须先填写学习画像
+        UserProfileVO profile = userProfileService.getProfileVO(userId);
+        if (profile == null) {
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "请先完善学习信息");
+        }
+
+        // 2. 已有进行中记录 → 恢复返回
+        QueryWrapper<AssessmentRecord> inProgressWrapper = new QueryWrapper<>();
+        inProgressWrapper.eq("user_id", userId).eq("status", 0).orderByDesc("id").last("LIMIT 1");
+        AssessmentRecord existing = this.baseMapper.selectOne(inProgressWrapper);
+        if (existing != null) {
+            AssessmentStartVO vo = new AssessmentStartVO();
+            vo.setRecordId(existing.getId());
+            vo.setAssessmentId(existing.getAssessmentId());
+            vo.setTitle(getAssessmentTitle(existing.getAssessmentId()));
+            vo.setTotalQuestions(AssessmentLanguage.byTag(existing.getLanguage()).totalQuestions());
+            vo.setAnsweredCount(parseAnswers(existing.getAnswerJson()).size());
+            vo.setResume(true);
+            return vo;
+        }
+
+        // 3. 新开记录
+        QueryWrapper<Assessment> assessmentWrapper = new QueryWrapper<>();
+        assessmentWrapper.eq("type", "initial").eq("status", 1).last("LIMIT 1");
+        Assessment assessment = assessmentMapper.selectOne(assessmentWrapper);
+        if (assessment == null) {
+            throw new BusinessException(ErrorCode.SYSTEM_ERROR, "测评试卷未配置");
+        }
+
+        String startLevel = mapLevelToDifficulty(profile.getCurrentLevel());
+        AssessmentLanguage language = AssessmentLanguage.fromPreferredLanguage(profile.getPreferredLanguage());
+        AssessmentRecord record = new AssessmentRecord();
+        record.setAssessmentId(assessment.getId());
+        record.setUserId(userId);
+        record.setStatus(0);
+        record.setVersion(0);
+        record.setStartLevel(startLevel);
+        record.setLanguage(language.getTag());
+        record.setAnswerJson(buildAnswerJson(startLevel, new ArrayList<>()));
+        boolean saved = this.save(record);
+        if (!saved) {
+            throw new BusinessException(ErrorCode.SYSTEM_ERROR, "创建测评记录失败");
+        }
+
+        AssessmentStartVO vo = new AssessmentStartVO();
+        vo.setRecordId(record.getId());
+        vo.setAssessmentId(assessment.getId());
+        vo.setTitle(assessment.getTitle());
+        vo.setTotalQuestions(language.totalQuestions());
+        vo.setAnsweredCount(0);
+        vo.setResume(false);
+        return vo;
+    }
+
+    @Override
+    public AssessmentQuestionVO getNext(Long recordId, Long userId) {
+        AssessmentRecord record = checkAndGetRecord(recordId, userId);
+        if (record.getStatus() == 1) {
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "测评已完成");
+        }
+
+        List<AnswerItem> answers = parseAnswers(record.getAnswerJson());
+        AssessmentLanguage language = AssessmentLanguage.byTag(record.getLanguage());
+        if (answers.size() >= language.totalQuestions()) {
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "测评已完成");
+        }
+
+        NextTarget target = deriveNextTarget(answers, record.getStartLevel(), language);
+        if (target == null) {
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "测评已完成");
+        }
+
+        List<Long> answeredIds = answers.stream().map(AnswerItem::getQid).toList();
+        AssessmentQuestion question = selectQuestion(record, target, answeredIds, answers.size());
+
+        return buildQuestionVO(question, answers, target, language.totalQuestions());
+    }
+
+    @Override
+    public AssessmentSubmitVO submit(AssessmentSubmitRequest submitRequest, Long userId) {
+        if (submitRequest.getRecordId() == null || submitRequest.getQuestionId() == null) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "参数不能为空");
+        }
+
+        AssessmentRecord record = checkAndGetRecord(submitRequest.getRecordId(), userId);
+
+        List<AnswerItem> answers = parseAnswers(record.getAnswerJson());
+        AssessmentLanguage language = AssessmentLanguage.byTag(record.getLanguage());
+
+        // 1. 幂等重放：该题已作答 → 直接返回已存判分（不重复判分、不消耗 AI 配额）
+        //    放在完成状态检查之前：最后一题提交后的网络重试也能拿到原始反馈，而不是报"已完成"
+        Optional<AnswerItem> existing = answers.stream()
+                .filter(a -> submitRequest.getQuestionId().equals(a.getQid()))
+                .findFirst();
+        if (existing.isPresent()) {
+            return buildReplayVO(record, answers, existing.get());
+        }
+
+        if (record.getStatus() == 1) {
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "测评已完成");
+        }
+
+        // 2. 进度校验：提交的题目必须属于当前应答槽位（主题 + 题型 + 未答过）
+        NextTarget target = deriveNextTarget(answers, record.getStartLevel(), language);
+        if (target == null) {
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "测评已完成");
+        }
+        AssessmentQuestion submitted = questionMapper.selectById(submitRequest.getQuestionId());
+        if (submitted == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "题目不存在");
+        }
+        if (!target.theme.getTag().equals(submitted.getTheme()) || !target.type.equals(submitted.getType())) {
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "题目与当前作答进度不符");
+        }
+
+        // 3. 判分
+        GradedResult graded = grade(submitted, submitRequest.getAnswer());
+        AnswerItem item = new AnswerItem();
+        item.setQid(submitted.getId());
+        item.setTheme(submitted.getTheme());
+        item.setType(submitted.getType());
+        item.setDifficulty(submitted.getDifficulty());
+        item.setAnswer(StringUtils.abbreviate(submitRequest.getAnswer(), 1000));
+        item.setCorrect(graded.correct);
+        item.setScore(graded.score);
+        item.setAiReason(graded.aiReason);
+        answers.add(item);
+
+        // 4. 完成收尾（最后一题）：掌握度计算 + 能力画像 + AI 摘要
+        boolean finished = answers.size() >= language.totalQuestions();
+        if (finished) {
+            finishAssessment(record, answers);
+        }
+        record.setAnswerJson(buildAnswerJson(record.getStartLevel(), answers));
+
+        // 5. 更新（乐观锁，冲突重读重试一次）
+        updateRecordWithRetry(record);
+
+        // 6. 返回反馈
+        AssessmentSubmitVO vo = new AssessmentSubmitVO();
+        vo.setRecordId(record.getId());
+        vo.setFinished(finished);
+        vo.setCorrect(item.getCorrect());
+        vo.setScore(item.getScore());
+        vo.setCorrectAnswer(submitted.getCorrectAnswer());
+        vo.setAnalysis(submitted.getAnalysis());
+        vo.setAiReason(item.getAiReason());
+        return vo;
+    }
+
+    @Override
+    public AssessmentResultVO getResult(Long recordId, Long userId) {
+        AssessmentRecord record;
+        if (recordId == null) {
+            // latest 语义：取最近一条已完成记录
+            QueryWrapper<AssessmentRecord> wrapper = new QueryWrapper<>();
+            wrapper.eq("user_id", userId).eq("status", 1).orderByDesc("id").last("LIMIT 1");
+            record = this.baseMapper.selectOne(wrapper);
+        } else {
+            record = checkAndGetRecord(recordId, userId);
+        }
+        if (record == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "暂无测评记录");
+        }
+        if (record.getStatus() != 1) {
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "测评尚未完成");
+        }
+
+        List<AnswerItem> answers = parseAnswers(record.getAnswerJson());
+        List<ThemeResultVO> themeResults = calcThemeResults(answers, AssessmentLanguage.byTag(record.getLanguage()));
+
+        AssessmentResultVO vo = new AssessmentResultVO();
+        vo.setRecordId(record.getId());
+        vo.setTitle(getAssessmentTitle(record.getAssessmentId()));
+        vo.setTotalScore(record.getScore() != null ? record.getScore() : calcTotalScore(answers));
+        vo.setDuration(record.getDuration());
+        vo.setFinishedAt(record.getUpdateTime());
+        vo.setThemeResults(themeResults);
+        vo.setRadar(buildRadar(themeResults));
+        vo.setSkills(buildSkills(themeResults));
+        vo.setSummary(getSummary(userId, themeResults, vo.getTotalScore()));
+        vo.setProfile(userProfileService.getProfileVO(userId));
+        return vo;
+    }
+
+    @Override
+    public AssessmentStatusVO getStatus(Long userId) {
+        AssessmentStatusVO vo = new AssessmentStatusVO();
+        vo.setHasProfile(userProfileService.getProfileVO(userId) != null);
+
+        QueryWrapper<AssessmentRecord> inProgressWrapper = new QueryWrapper<>();
+        inProgressWrapper.eq("user_id", userId).eq("status", 0).orderByDesc("id").last("LIMIT 1");
+        AssessmentRecord inProgress = this.baseMapper.selectOne(inProgressWrapper);
+        vo.setInProgressRecordId(inProgress == null ? null : inProgress.getId());
+
+        QueryWrapper<AssessmentRecord> finishedWrapper = new QueryWrapper<>();
+        finishedWrapper.eq("user_id", userId).eq("status", 1);
+        vo.setHasFinishedAssessment(this.baseMapper.selectCount(finishedWrapper) > 0);
+
+        QueryWrapper<UserSkillProfile> skillWrapper = new QueryWrapper<>();
+        skillWrapper.eq("user_id", userId);
+        vo.setHasSkillProfile(skillProfileMapper.selectCount(skillWrapper) > 0);
+        return vo;
+    }
+
+    // ==================== 自适应状态机 ====================
+
+    /**
+     * 推导下一题槽位：语言内主题固定轮换，主题内题型顺序 选择→选择→判断→简答；
+     * 选择题第 2 题难度按第 1 题对错 ±1 档
+     */
+    private NextTarget deriveNextTarget(List<AnswerItem> answers, String startLevel, AssessmentLanguage language) {
+        for (AssessmentLanguage.Theme theme : language.getThemes()) {
+            List<AnswerItem> themeAnswers = answers.stream()
+                    .filter(a -> theme.getTag().equals(a.getTheme()))
+                    .toList();
+            if (themeAnswers.size() < AssessmentLanguage.QUESTIONS_PER_THEME) {
+                int slot = themeAnswers.size();
+                String type = slot < 2 ? "choice" : (slot == 2 ? "judge" : "short_answer");
+                String difficulty;
+                if ("choice".equals(type)) {
+                    if (themeAnswers.isEmpty()) {
+                        difficulty = startLevel;
+                    } else {
+                        AnswerItem last = themeAnswers.get(themeAnswers.size() - 1);
+                        difficulty = adjustDifficulty(last.getDifficulty(), Boolean.TRUE.equals(last.getCorrect()));
+                    }
+                } else {
+                    difficulty = "medium";
+                }
+                return new NextTarget(theme, type, difficulty);
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 选题：目标难度 → 相邻难度 → 同主题同题型任意 → 终极兜底；
+     * 按 (recordId, 题位) 确定性取模选一道，保证重复调用 next 幂等返回同一题
+     */
+    private AssessmentQuestion selectQuestion(AssessmentRecord record, NextTarget target,
+                                              List<Long> answeredIds, int slotIndex) {
+        String language = record.getLanguage();
+        List<AssessmentQuestion> candidates = queryCandidates(record.getAssessmentId(), language, target, target.difficulty, answeredIds);
+        if (candidates.isEmpty()) {
+            for (String adj : adjacentDifficulties(target.difficulty)) {
+                candidates = queryCandidates(record.getAssessmentId(), language, target, adj, answeredIds);
+                if (!candidates.isEmpty()) {
+                    break;
+                }
+            }
+        }
+        if (candidates.isEmpty()) {
+            candidates = queryCandidates(record.getAssessmentId(), language, target, null, answeredIds);
+        }
+        if (candidates.isEmpty()) {
+            // 题库彻底耗尽：允许重复出题，保证永不空指针
+            candidates = queryCandidates(record.getAssessmentId(), language, target, null, Collections.emptyList());
+        }
+        int index = (int) ((record.getId() * 31 + slotIndex * 17L) % candidates.size());
+        return candidates.get(index);
+    }
+
+    private List<AssessmentQuestion> queryCandidates(Long assessmentId, String language, NextTarget target,
+                                                     String difficulty, List<Long> answeredIds) {
+        QueryWrapper<AssessmentQuestion> wrapper = new QueryWrapper<>();
+        wrapper.eq("assessment_id", assessmentId);
+        wrapper.eq("language", language);
+        wrapper.eq("theme", target.theme.getTag());
+        wrapper.eq("type", target.type);
+        if (difficulty != null) {
+            wrapper.eq("difficulty", difficulty);
+        }
+        if (answeredIds != null && !answeredIds.isEmpty()) {
+            wrapper.notIn("id", answeredIds);
+        }
+        wrapper.orderByAsc("id");
+        return questionMapper.selectList(wrapper);
+    }
+
+    private String adjustDifficulty(String current, boolean correct) {
+        int index = DIFFICULTY_ORDER.indexOf(current);
+        if (index < 0) {
+            index = 1;
+        }
+        int next = correct ? Math.min(index + 1, 2) : Math.max(index - 1, 0);
+        return DIFFICULTY_ORDER.get(next);
+    }
+
+    private List<String> adjacentDifficulties(String difficulty) {
+        int index = DIFFICULTY_ORDER.indexOf(difficulty);
+        if (index < 0) {
+            return Collections.emptyList();
+        }
+        List<String> result = new ArrayList<>();
+        if (index > 0) {
+            result.add(DIFFICULTY_ORDER.get(index - 1));
+        }
+        if (index < 2) {
+            result.add(DIFFICULTY_ORDER.get(index + 1));
+        }
+        return result;
+    }
+
+    // ==================== 判分与掌握度 ====================
+
+    private GradedResult grade(AssessmentQuestion question, String rawAnswer) {
+        String answer = rawAnswer == null ? "" : rawAnswer.trim();
+        if ("short_answer".equals(question.getType())) {
+            AiJudgeService.JudgeResult judgeResult = aiJudgeService.judgeShortAnswer(question, answer);
+            int score = judgeResult.getScore();
+            return new GradedResult(score >= 60, score, judgeResult.getReason());
+        }
+        String normalized = answer.toUpperCase(Locale.ROOT);
+        boolean correct = normalized.equals(question.getCorrectAnswer().trim().toUpperCase(Locale.ROOT));
+        return new GradedResult(correct, correct ? 100 : 0, null);
+    }
+
+    /**
+     * 主题掌握度：加权得分/加权总分（easy=1/medium=2/hard=3，简答按 medium 权重折算）
+     */
+    private ThemeResultVO calcThemeResult(AssessmentLanguage.Theme theme, List<AnswerItem> themeAnswers) {
+        double earned = 0;
+        double total = 0;
+        int correctCount = 0;
+        for (AnswerItem a : themeAnswers) {
+            if ("short_answer".equals(a.getType())) {
+                earned += (a.getScore() / 100.0) * DIFFICULTY_WEIGHT.get("medium");
+                total += DIFFICULTY_WEIGHT.get("medium");
+                if (Boolean.TRUE.equals(a.getCorrect())) {
+                    correctCount++;
+                }
+            } else {
+                int weight = DIFFICULTY_WEIGHT.getOrDefault(a.getDifficulty(), 2);
+                if (Boolean.TRUE.equals(a.getCorrect())) {
+                    earned += weight;
+                    correctCount++;
+                }
+                total += weight;
+            }
+        }
+        int mastery = total == 0 ? 0 : (int) Math.round(100.0 * earned / total);
+        ThemeResultVO vo = new ThemeResultVO();
+        vo.setTag(theme.getTag());
+        vo.setName(theme.getName());
+        vo.setMastery(mastery);
+        vo.setLevel(mastery >= 70 ? "L3" : (mastery >= 40 ? "L2" : "L1"));
+        vo.setCorrectCount(correctCount);
+        vo.setQuestionCount(themeAnswers.size());
+        return vo;
+    }
+
+    private List<ThemeResultVO> calcThemeResults(List<AnswerItem> answers, AssessmentLanguage language) {
+        List<ThemeResultVO> results = new ArrayList<>();
+        for (AssessmentLanguage.Theme theme : language.getThemes()) {
+            List<AnswerItem> themeAnswers = answers.stream()
+                    .filter(a -> theme.getTag().equals(a.getTheme()))
+                    .toList();
+            results.add(calcThemeResult(theme, themeAnswers));
+        }
+        return results;
+    }
+
+    private int calcTotalScore(List<AnswerItem> answers) {
+        double earned = 0;
+        double total = 0;
+        for (AnswerItem a : answers) {
+            if ("short_answer".equals(a.getType())) {
+                earned += (a.getScore() / 100.0) * DIFFICULTY_WEIGHT.get("medium");
+                total += DIFFICULTY_WEIGHT.get("medium");
+            } else {
+                int weight = DIFFICULTY_WEIGHT.getOrDefault(a.getDifficulty(), 2);
+                if (Boolean.TRUE.equals(a.getCorrect())) {
+                    earned += weight;
+                }
+                total += weight;
+            }
+        }
+        return total == 0 ? 0 : (int) Math.round(100.0 * earned / total);
+    }
+
+    /**
+     * 最后一题收尾：计算掌握度 → 写能力画像 → 生成 AI 摘要 → 记录完成状态
+     */
+    private void finishAssessment(AssessmentRecord record, List<AnswerItem> answers) {
+        List<ThemeResultVO> themeResults = calcThemeResults(answers, AssessmentLanguage.byTag(record.getLanguage()));
+        int totalScore = calcTotalScore(answers);
+        record.setScore(totalScore);
+        record.setDuration((int) Duration.between(record.getCreateTime(), LocalDateTime.now()).getSeconds());
+        record.setResultJson(JSONUtil.toJsonStr(themeResults));
+        record.setStatus(1);
+
+        // 能力画像（skills/radar/summary）
+        try {
+            UserProfileVO profile = userProfileService.getProfileVO(record.getUserId());
+            QueryWrapper<UserSkillProfile> wrapper = new QueryWrapper<>();
+            wrapper.eq("user_id", record.getUserId());
+            UserSkillProfile skillProfile = skillProfileMapper.selectOne(wrapper);
+            if (skillProfile == null) {
+                skillProfile = new UserSkillProfile();
+                skillProfile.setUserId(record.getUserId());
+            }
+            skillProfile.setSkillsJson(JSONUtil.toJsonStr(buildSkills(themeResults)));
+            skillProfile.setRadarJson(JSONUtil.toJsonStr(buildRadar(themeResults)));
+            skillProfile.setSummary(aiJudgeService.generateSummary(profile, themeResults, totalScore));
+            if (skillProfile.getId() == null) {
+                skillProfileMapper.insert(skillProfile);
+            } else {
+                skillProfileMapper.updateById(skillProfile);
+            }
+        } catch (Exception e) {
+            // 画像写入失败不影响测评记录落库，结果页仍可按 answer_json 重算
+            log.error("能力画像写入失败, userId: {}, recordId: {}", record.getUserId(), record.getId(), e);
+        }
+    }
+
+    private List<AssessmentResultVO.RadarItemVO> buildRadar(List<ThemeResultVO> themeResults) {
+        List<AssessmentResultVO.RadarItemVO> radar = new ArrayList<>();
+        for (ThemeResultVO t : themeResults) {
+            AssessmentResultVO.RadarItemVO item = new AssessmentResultVO.RadarItemVO();
+            item.setName(t.getName());
+            item.setValue(t.getMastery());
+            radar.add(item);
+        }
+        return radar;
+    }
+
+    private List<AssessmentResultVO.SkillItemVO> buildSkills(List<ThemeResultVO> themeResults) {
+        List<AssessmentResultVO.SkillItemVO> skills = new ArrayList<>();
+        for (ThemeResultVO t : themeResults) {
+            AssessmentResultVO.SkillItemVO item = new AssessmentResultVO.SkillItemVO();
+            item.setTag(t.getTag());
+            item.setName(t.getName());
+            item.setLevel(t.getLevel());
+            item.setMastery(t.getMastery());
+            skills.add(item);
+        }
+        return skills;
+    }
+
+    private String getSummary(Long userId, List<ThemeResultVO> themeResults, Integer totalScore) {
+        QueryWrapper<UserSkillProfile> wrapper = new QueryWrapper<>();
+        wrapper.eq("user_id", userId);
+        UserSkillProfile skillProfile = skillProfileMapper.selectOne(wrapper);
+        if (skillProfile != null && StringUtils.isNotBlank(skillProfile.getSummary())) {
+            return skillProfile.getSummary();
+        }
+        // 画像缺失时的模板兜底
+        ThemeResultVO best = null;
+        ThemeResultVO worst = null;
+        for (ThemeResultVO t : themeResults) {
+            if (best == null || t.getMastery() > best.getMastery()) {
+                best = t;
+            }
+            if (worst == null || t.getMastery() < worst.getMastery()) {
+                worst = t;
+            }
+        }
+        return "你的初始能力测评总分为 " + totalScore + " 分。掌握最好的模块是 " + best.getName() +
+                "（" + best.getMastery() + " 分），相对薄弱的是 " + worst.getName() + "（" + worst.getMastery() +
+                " 分）。建议优先巩固 " + worst.getName() + " 相关基础，再循序渐进地提升其他模块。";
+    }
+
+    // ==================== VO 装配 ====================
+
+    private AssessmentQuestionVO buildQuestionVO(AssessmentQuestion question, List<AnswerItem> answers, NextTarget target, int totalCount) {
+        AssessmentQuestionVO vo = new AssessmentQuestionVO();
+        vo.setQuestionId(question.getId());
+        vo.setTheme(question.getTheme());
+        vo.setThemeName(question.getThemeName());
+        vo.setType(question.getType());
+        vo.setStem(question.getStem());
+        if ("choice".equals(question.getType())) {
+            vo.setOptions(List.of(question.getOptionA(), question.getOptionB(), question.getOptionC(), question.getOptionD()));
+        } else if ("judge".equals(question.getType())) {
+            vo.setOptions(List.of("正确", "错误"));
+        } else {
+            vo.setOptions(null);
+        }
+        long themeAnsweredCount = answers.stream().filter(a -> question.getTheme().equals(a.getTheme())).count();
+        vo.setQuestionIndex(answers.size() + 1);
+        vo.setTotalCount(totalCount);
+        vo.setAnsweredCount(answers.size());
+        vo.setThemeAnsweredCount((int) themeAnsweredCount);
+        vo.setThemeTotalCount(AssessmentLanguage.QUESTIONS_PER_THEME);
+        if ("short_answer".equals(question.getType())) {
+            vo.setMaxScore(100);
+        }
+        return vo;
+    }
+
+    private AssessmentSubmitVO buildReplayVO(AssessmentRecord record, List<AnswerItem> answers, AnswerItem stored) {
+        AssessmentQuestion question = questionMapper.selectById(stored.getQid());
+        AssessmentSubmitVO vo = new AssessmentSubmitVO();
+        vo.setRecordId(record.getId());
+        vo.setFinished(record.getStatus() == 1
+                || answers.size() >= AssessmentLanguage.byTag(record.getLanguage()).totalQuestions());
+        vo.setCorrect(stored.getCorrect());
+        vo.setScore(stored.getScore());
+        vo.setCorrectAnswer(question == null ? null : question.getCorrectAnswer());
+        vo.setAnalysis(question == null ? null : question.getAnalysis());
+        vo.setAiReason(stored.getAiReason());
+        return vo;
+    }
+
+    // ==================== 工具方法 ====================
+
+    private AssessmentRecord checkAndGetRecord(Long recordId, Long userId) {
+        if (recordId == null) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "参数不能为空");
+        }
+        AssessmentRecord record = this.getById(recordId);
+        if (record == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "测评记录不存在");
+        }
+        if (!record.getUserId().equals(userId)) {
+            throw new BusinessException(ErrorCode.FORBIDDEN_ERROR, "无权访问该测评记录");
+        }
+        return record;
+    }
+
+    private List<AnswerItem> parseAnswers(String answerJson) {
+        if (StringUtils.isBlank(answerJson)) {
+            return new ArrayList<>();
+        }
+        try {
+            JSONObject obj = JSONUtil.parseObj(answerJson);
+            JSONArray array = obj.getJSONArray("answers");
+            if (array == null) {
+                return new ArrayList<>();
+            }
+            return array.toList(AnswerItem.class);
+        } catch (Exception e) {
+            log.error("answer_json 解析失败", e);
+            throw new BusinessException(ErrorCode.SYSTEM_ERROR, "测评数据异常");
+        }
+    }
+
+    private String buildAnswerJson(String startLevel, List<AnswerItem> answers) {
+        JSONObject json = new JSONObject();
+        json.set("startLevel", startLevel);
+        json.set("answers", answers);
+        return json.toString();
+    }
+
+    private String getAssessmentTitle(Long assessmentId) {
+        Assessment assessment = assessmentMapper.selectById(assessmentId);
+        return assessment == null ? null : assessment.getTitle();
+    }
+
+    private String mapLevelToDifficulty(String currentLevel) {
+        if ("advanced".equals(currentLevel)) {
+            return "hard";
+        }
+        if ("beginner".equals(currentLevel)) {
+            return "easy";
+        }
+        return "medium";
+    }
+
+    private void updateRecordWithRetry(AssessmentRecord record) {
+        boolean updated = this.updateById(record);
+        if (!updated) {
+            // 乐观锁冲突：重读最新版本后重试一次
+            AssessmentRecord fresh = this.getById(record.getId());
+            fresh.setAnswerJson(record.getAnswerJson());
+            fresh.setScore(record.getScore());
+            fresh.setStatus(record.getStatus());
+            fresh.setDuration(record.getDuration());
+            fresh.setResultJson(record.getResultJson());
+            boolean retried = this.updateById(fresh);
+            if (!retried) {
+                throw new BusinessException(ErrorCode.OPERATION_ERROR, "提交冲突，请重试");
+            }
+        }
+    }
+
+    // ==================== 内部数据类 ====================
+
+    /**
+     * 单题作答明细（answer_json.answers 元素）
+     */
+    @Data
+    public static class AnswerItem implements Serializable {
+        private static final long serialVersionUID = 1L;
+
+        private Long qid;
+        private String theme;
+        private String type;
+        private String difficulty;
+        private String answer;
+        private Boolean correct;
+        private Integer score;
+        private String aiReason;
+    }
+
+    /**
+     * 出题槽位目标（主题 + 题型 + 难度）
+     */
+    @Data
+    private static class NextTarget {
+        private final AssessmentLanguage.Theme theme;
+        private final String type;
+        private final String difficulty;
+
+        NextTarget(AssessmentLanguage.Theme theme, String type, String difficulty) {
+            this.theme = theme;
+            this.type = type;
+            this.difficulty = difficulty;
+        }
+    }
+
+    /**
+     * 判分结果
+     */
+    @Data
+    private static class GradedResult {
+        private final boolean correct;
+        private final int score;
+        private final String aiReason;
+
+        GradedResult(boolean correct, int score, String aiReason) {
+            this.correct = correct;
+            this.score = score;
+            this.aiReason = aiReason;
+        }
+    }
+}

@@ -1,7 +1,8 @@
 # 03 数据库完整设计
 
 > 第一阶段设计定稿：28 张表（现有 5 张 + 新建 23 张）。
-> **本轮只设计不建表**；各阶段按第 5 节计划执行 DDL，落盘到 `db/phaseN_*.sql`。
+> 各阶段按第 5 节计划执行 DDL，落盘到 `db/phaseN_*.sql`；已落库的表标注 ✅。
+> 进度：阶段 2（能力评估与画像）5 张表 ✅ 已建（2026-09-18，`db/phase2_tables.sql`，含 216 道种子题：Java 72 + Python/C++/Go/JavaScript 各 36）。
 
 ## 1. 设计约定
 
@@ -36,7 +37,7 @@
 | role | VARCHAR(20) | student / admin |
 | + 公共列 | | create_time / update_time / is_deleted |
 
-**user_profile（新建，阶段 2）** — 用户学习画像，与 user 1:1
+**user_profile（新建，阶段 2）** — 用户学习画像，与 user 1:1 ✅（2026-09-18 已落库）
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
@@ -128,7 +129,7 @@
 
 ### 3.4 【能力评估】3 张（阶段 2）
 
-**assessment** — 评估试卷（初始测评 / 阶段测评）
+**assessment** — 评估试卷（初始测评 / 阶段测评）✅（2026-09-18 已落库，种子 1 条 initial 卷）
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
@@ -140,30 +141,45 @@
 | status | TINYINT | 0 未发布 / 1 已发布 / 2 已下线 |
 | + 公共列 | | |
 
-**assessment_question** — 试卷题目（复用 problem 表题目）
+**assessment_question** — 测评题库表（阶段 2 修订设计：自带题目内容，不复用 problem 表）✅（2026-09-18 已落库，种子 216 题）
+
+> 修订说明：原设计复用 problem 表题目，但 problem 是编程题、且知识点体系阶段 3 才建，无法支撑"选择/判断/简答"客观题快速自适应测评。故改为内置题库：Java 8 主题×9 题=72，Python/C++/Go/JavaScript 各 4 主题×9 题=36。
+> 二次扩展：题库覆盖 5 种语言（java/python/cpp/go/javascript），测评按画像偏好语言出题（Java 32 题/次，其余 16 题/次），目标方向仅存档不影响出题。
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | id | BIGINT | 主键 |
-| assessment_id | BIGINT | 所属试卷 |
-| problem_id | BIGINT | 关联题目 |
-| sequence | INT | 题序 |
-| score | INT | 分值 |
-| knowledge_point_id | BIGINT NULL | 考察知识点（用于能力画像归因） |
-| + 公共列 | | KEY `idx_assessment_id` |
+| assessment_id | BIGINT | 所属试卷（阶段 2 固定=1 初始测评卷） |
+| type | VARCHAR(20) | choice 选择 / judge 判断 / short_answer 简答 |
+| theme | VARCHAR(50) | 主题 tag（java-basics/…/python-basics/…/cpp-basics/…/go-basics/…/js-basics/…） |
+| theme_name | VARCHAR(50) | 主题展示名 |
+| language | VARCHAR(20) | 题目所属语言：java/python/cpp/go/javascript（默认 java） |
+| difficulty | VARCHAR(20) | easy/medium/hard（判断与简答固定 medium） |
+| stem | TEXT | 题干 |
+| option_a~d | VARCHAR(500) | 选项 A-D（判断/简答为 NULL） |
+| correct_answer | VARCHAR(500) | 选择 A-D / 判断 T-F / 简答参考答案要点 |
+| reference_keywords | VARCHAR(500) | 简答降级判分关键词（分号分隔，与答案要点一一对应） |
+| analysis | TEXT | 答案解析 |
+| knowledge_tag | VARCHAR(50) | 知识点 tag（阶段 3 建 knowledge_point 前的过渡字段） |
+| knowledge_point_id | BIGINT NULL | 知识点 ID（阶段 3 追加） |
+| + 公共列 | | KEY `idx_assessment_id`、KEY `idx_theme_diff`(theme, difficulty, is_deleted) |
 
-**assessment_record** — 测评作答记录（可多次作答）
+**assessment_record** — 测评作答记录（可多次作答，answer_json 渐进追加支持中断恢复）✅（2026-09-18 已落库）
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | id | BIGINT | 主键 |
 | assessment_id | BIGINT | 试卷 |
 | user_id | BIGINT | 作答用户 |
-| score | INT | 总分 |
-| answer_json | TEXT | 作答明细 JSON |
-| result_json | TEXT | 各知识点得分明细 JSON（画像归因依据） |
+| score | INT | 总分（0-100，完成时写入） |
+| answer_json | TEXT | 作答明细 JSON（渐进追加，含逐题判分） |
+| result_json | TEXT | 各主题得分明细 JSON（阶段 3 掌握度初始值数据源） |
 | duration | INT NULL | 用时（秒） |
-| + 公共列 | | KEY `idx_user_id`、`idx_assessment_id` |
+| status | TINYINT | 0 进行中 / 1 已完成 / 2 已放弃 |
+| version | INT | 乐观锁版本号（@Version 防并发提交冲突） |
+| start_level | VARCHAR(20) | 起始难度快照 easy/medium/hard |
+| language | VARCHAR(20) | 测评语言快照（start 时从画像偏好语言写入，防中途改画像影响已开测评） |
+| + 公共列 | | KEY `idx_user_status`(user_id, status)、`idx_assessment_id` |
 
 ### 3.5 【能力模型】2 张（阶段 2/3）
 
@@ -181,7 +197,7 @@
 | last_practice_time | DATETIME NULL | 最近练习时间 |
 | + 公共列 | | UNIQUE `uk_user_point`(user_id, knowledge_point_id) |
 
-**user_skill_profile** — 用户能力画像（阶段 2）
+**user_skill_profile** — 用户能力画像（阶段 2）✅（2026-09-18 已落库；skills_json/radar_json 定稿 JSON 列，summary 为 TEXT）
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
@@ -189,7 +205,7 @@
 | user_id | BIGINT UNIQUE | 1:1 用户 |
 | skills_json | JSON | 技能标签与等级数组 |
 | radar_json | JSON | 雷达图维度分值（如 Java基础/集合/并发/MySQL/Spring） |
-| summary | TEXT | AI 生成的能力评价摘要 |
+| summary | TEXT | AI 生成的能力评价摘要（失败降级模板文案） |
 | + 公共列 | | |
 
 ### 3.6 【学习行为】2 张（阶段 4）
@@ -354,7 +370,7 @@
 
 | 阶段 | 建表（张数） | 改表 |
 |---|---|---|
-| 2 能力评估与画像 | user_profile、assessment、assessment_question、assessment_record、user_skill_profile（5） | — |
+| 2 能力评估与画像 ✅ | user_profile、assessment、assessment_question、assessment_record、user_skill_profile（5，已落盘 phase2_tables.sql） | — |
 | 3 知识体系与掌握度 | knowledge_category、knowledge_point、knowledge_relation、course、course_chapter、learning_resource、user_knowledge_mastery（7） | — |
 | 4 动态学习路径 | learning_record、study_session、path_adjustment_record（3） | ALTER learning_path(+status,+progress)、ALTER path_node(+knowledge_point_id) |
 | 5 智能练习 | problem_knowledge、wrong_question（2） | ALTER problem(+accepted_count,+submit_count) |
@@ -369,3 +385,9 @@
 - 每阶段实际执行的 DDL 追加到 `db/phase{N}_tables.sql`（含建表 + ALTER + 种子数据）。
 - `db/init_db.sql` 保持为初始安装脚本（新建环境一键安装）；后续种子数据脚本需幂等，替换现有 `TRUNCATE TABLE problem` 写法。
 - 每张表落库后，在本文件对应表标注 ✅ 并记录执行时间。
+
+**执行记录**：
+
+| 脚本 | 内容 | 执行时间 |
+|---|---|---|
+| `db/phase2_tables.sql` | 5 建表 + assessment 种子 1 条 + 题目种子 216 条（Java 72 + 4 语言各 36；固定 id + INSERT IGNORE 幂等 + language 列幂等迁移） | 2026-09-18 ✅ |
