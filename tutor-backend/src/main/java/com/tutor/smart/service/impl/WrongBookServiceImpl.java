@@ -87,9 +87,12 @@ public class WrongBookServiceImpl extends ServiceImpl<WrongQuestionMapper, Wrong
         Map<Long, Problem> problemMap = codeIds.isEmpty() ? Map.of()
                 : problemMapper.selectBatchIds(codeIds).stream()
                         .collect(Collectors.toMap(Problem::getId, Function.identity(), (a, b) -> a));
-        Map<Long, KnowledgePoint> pointMap = pointMapper.selectBatchIds(objectiveMap.values().stream()
-                        .map(AssessmentQuestion::getKnowledgePointId).filter(id -> id != null).distinct().toList())
-                .stream().collect(Collectors.toMap(KnowledgePoint::getId, Function.identity(), (a, b) -> a));
+        List<Long> objectivePointIds = objectiveMap.values().stream()
+                .map(AssessmentQuestion::getKnowledgePointId).filter(id -> id != null).distinct().toList();
+        // 注意：MP selectBatchIds 不支持空集合，必须显式短路（错题本只有编程题错题时触发）
+        Map<Long, KnowledgePoint> pointMap = objectivePointIds.isEmpty() ? Map.of()
+                : pointMapper.selectBatchIds(objectivePointIds).stream()
+                        .collect(Collectors.toMap(KnowledgePoint::getId, Function.identity(), (a, b) -> a));
 
         List<WrongQuestionVO> voList = new ArrayList<>(rows.size());
         for (WrongQuestion row : rows) {

@@ -100,22 +100,10 @@ const routes = [
                 meta: { title: '编程题', activeMenu: '/workspace/coding/problems' }
             },
             {
-                path: 'coding/editor',
-                name: 'OnlineEditor',
-                component: () => import('../views/coding/OnlineEditor.vue'),
-                meta: { title: '在线编程', activeMenu: '/workspace/coding/editor' }
-            },
-            {
                 path: 'coding/submissions',
                 name: 'SubmissionHistory',
                 component: () => import('../views/problems/SubmissionHistory.vue'),
                 meta: { title: '提交记录', activeMenu: '/workspace/coding/submissions' }
-            },
-            {
-                path: 'coding/projects',
-                name: 'Projects',
-                component: () => import('../views/coding/Projects.vue'),
-                meta: { title: '项目实战', activeMenu: '/workspace/coding/projects' }
             },
             // ── 7. AI 助手 ──
             {

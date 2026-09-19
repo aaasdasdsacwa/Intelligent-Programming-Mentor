@@ -210,9 +210,10 @@ public class StrengthenServiceImpl implements StrengthenService {
             }
         }
 
-        // 知识点掌握度变化
-        Map<Long, KnowledgePoint> pointMap = pointMapper.selectBatchIds(touchedPoints).stream()
-                .collect(Collectors.toMap(KnowledgePoint::getId, Function.identity(), (a, b) -> a));
+        // 知识点掌握度变化（selectBatchIds 不支持空集合，显式短路）
+        Map<Long, KnowledgePoint> pointMap = touchedPoints.isEmpty() ? Map.of()
+                : pointMapper.selectBatchIds(touchedPoints).stream()
+                        .collect(Collectors.toMap(KnowledgePoint::getId, Function.identity(), (a, b) -> a));
         for (Long pointId : touchedPoints) {
             Integer before = beforeMap.getOrDefault(pointId, 0);
             Integer after = afterMap.getOrDefault(pointId, before);

@@ -211,17 +211,9 @@ onMounted(() => {
             <el-icon><DocumentCopy /></el-icon>
             <span>编程题</span>
           </el-menu-item>
-          <el-menu-item index="/workspace/coding/editor">
-            <el-icon><Edit /></el-icon>
-            <span>在线编程</span>
-          </el-menu-item>
           <el-menu-item index="/workspace/coding/submissions">
             <el-icon><Clock /></el-icon>
             <span>提交记录</span>
-          </el-menu-item>
-          <el-menu-item index="/workspace/coding/projects">
-            <el-icon><FolderOpened /></el-icon>
-            <span>项目实战</span>
           </el-menu-item>
         </el-sub-menu>
 

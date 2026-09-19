@@ -20,9 +20,7 @@
 | 智能练习 | 错题本 | `/workspace/practice/wrong` | `practice/WrongBook.vue` | 已实现 | 阶段 5 ✅（编程/客观错题统一沉淀：筛选、再练判分、标记掌握、移除） |
 | 智能练习 | 强化训练 | `/workspace/practice/strengthen` | `practice/Strengthen.vue` | 已实现 | 阶段 5 ✅（薄弱点+错题驱动组卷、逐题即时反馈、整组权威判分、掌握度变化展示） |
 | 编程实践 | 编程题 | `/workspace/coding/problems` | `coding/CodingProblems.vue` | 已实现 | 阶段 4 ✅（编程题列表，原题库中心内容迁入，支持路线图挑战模式） |
-| 编程实践 | 在线编程 | `/workspace/coding/editor` | `coding/OnlineEditor.vue` | 已实现 | 阶段 5 ✅（题目选择器 + Monaco 多语言 + 自拟输入调试 + 提交判题） |
 | 编程实践 | 提交记录 | `/workspace/coding/submissions` | `problems/SubmissionHistory.vue` | 保留·改挂载 | 已上线 |
-| 编程实践 | 项目实战 | `/workspace/coding/projects` | `coding/Projects.vue` | 占位 | 阶段 8 |
 | AI 助手 | AI 导师 | `/workspace/assistant/tutor` | `assistant/AiTutor.vue` | 占位 | 阶段 6 |
 | AI 助手 | 代码分析 | `/workspace/assistant/analysis` | `assistant/CodeAnalysis.vue` | 占位 | 阶段 6 |
 | AI 助手 | 学习报告 | `/workspace/assistant/report` | `assistant/LearningReport.vue` | 占位 | 阶段 7 |
@@ -81,12 +79,8 @@ const routes = [
             // ── 6. 编程实践 ──
             { path: 'coding/problems', name: 'CodingProblems', component: () => import('../views/coding/CodingProblems.vue'),
               meta: { title: '编程题', activeMenu: '/workspace/coding/problems' } },
-            { path: 'coding/editor', name: 'OnlineEditor', component: () => import('../views/coding/OnlineEditor.vue'),
-              meta: { title: '在线编程', activeMenu: '/workspace/coding/editor' } },
             { path: 'coding/submissions', name: 'SubmissionHistory', component: () => import('../views/problems/SubmissionHistory.vue'),
               meta: { title: '提交记录', activeMenu: '/workspace/coding/submissions' } },
-            { path: 'coding/projects', name: 'Projects', component: () => import('../views/coding/Projects.vue'),
-              meta: { title: '项目实战', activeMenu: '/workspace/coding/projects' } },
 
             // ── 7. AI 助手 ──
             { path: 'assistant/tutor', name: 'AiTutor', component: () => import('../views/assistant/AiTutor.vue'),
@@ -157,9 +151,8 @@ export default router
   └─ 强化训练      Aim            /workspace/practice/strengthen
 编程实践      Monitor         （el-sub-menu index="coding"）
   ├─ 编程题        DocumentCopy   /workspace/coding/problems
-  ├─ 在线编程      Edit           /workspace/coding/editor
-  ├─ 提交记录      Clock          /workspace/coding/submissions
-  └─ 项目实战      FolderOpened   /workspace/coding/projects
+  └─ 提交记录      Clock          /workspace/coding/submissions
+  （已移除：在线编程 / 项目实战——用户确认不要，2026-09-19）
 AI 助手       ChatDotRound    （el-sub-menu index="assistant"）
   ├─ AI 导师       ChatLineRound  /workspace/assistant/tutor
   ├─ 代码分析      DataLine       /workspace/assistant/analysis
