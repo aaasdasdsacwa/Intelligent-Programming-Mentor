@@ -27,6 +27,12 @@ public class LearningPath implements Serializable {
 
     private String target;      // 攻克方向
 
+    /** 状态 active 进行中 / archived 已归档（阶段4加列） */
+    private String status;
+
+    /** 进度 0-100（阶段4加列，已完成节点数/节点总数） */
+    private Integer progress;
+
     private LocalDateTime createTime;
 
     private LocalDateTime updateTime;

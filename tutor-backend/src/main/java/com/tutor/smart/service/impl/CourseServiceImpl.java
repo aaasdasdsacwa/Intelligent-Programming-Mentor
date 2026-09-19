@@ -13,6 +13,7 @@ import com.tutor.smart.model.entity.LearningResource;
 import com.tutor.smart.model.vo.CourseDetailVO;
 import com.tutor.smart.model.vo.CourseVO;
 import com.tutor.smart.service.CourseService;
+import com.tutor.smart.service.LearningRecordService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -36,6 +37,9 @@ public class CourseServiceImpl extends ServiceImpl<CourseMapper, Course> impleme
 
     @Autowired
     private LearningResourceMapper resourceMapper;
+
+    @Autowired
+    private LearningRecordService learningRecordService;
 
     @Override
     public List<CourseVO> listCourses() {
@@ -70,10 +74,16 @@ public class CourseServiceImpl extends ServiceImpl<CourseMapper, Course> impleme
     }
 
     @Override
-    public CourseDetailVO getCourseDetail(Long courseId) {
+    public CourseDetailVO getCourseDetail(Long courseId, Long userId) {
         Course course = this.baseMapper.selectById(courseId);
         if (course == null || course.getStatus() == null || course.getStatus() != 1) {
             throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "课程不存在");
+        }
+
+        // 学习行为采集：打开课程记 learn
+        if (userId != null) {
+            learningRecordService.record(userId, "learn", null, null, null,
+                    null, "学习课程：" + course.getTitle());
         }
 
         CourseDetailVO vo = new CourseDetailVO();

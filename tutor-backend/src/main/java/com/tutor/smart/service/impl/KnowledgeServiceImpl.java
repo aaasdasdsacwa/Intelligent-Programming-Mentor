@@ -22,11 +22,13 @@ import com.tutor.smart.model.vo.CategoryNodeVO;
 import com.tutor.smart.model.vo.PointDetailVO;
 import com.tutor.smart.service.KnowledgeService;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -57,6 +59,31 @@ public class KnowledgeServiceImpl extends ServiceImpl<KnowledgePointMapper, Know
 
     @Autowired
     private UserKnowledgeMasteryMapper masteryMapper;
+
+    /** 前端表单语言值 → 知识分类语言名（CPlusPlus 与分类名 C++ 不一致） */
+    private static final Map<String, String> LANGUAGE_CATEGORY_MAP = Map.of(
+            "Java", "Java", "Python", "Python", "Go", "Go", "CPlusPlus", "C++", "JavaScript", "JavaScript");
+
+    @Override
+    public List<KnowledgePoint> listPointsByLanguage(String language) {
+        if (StringUtils.isBlank(language)) {
+            return List.of();
+        }
+        String categoryName = LANGUAGE_CATEGORY_MAP.getOrDefault(language, language);
+        KnowledgeCategory langCat = categoryMapper.selectOne(new QueryWrapper<KnowledgeCategory>()
+                .eq("parent_id", 1L).eq("name", categoryName).last("LIMIT 1"));
+        if (langCat == null) {
+            return List.of();
+        }
+        List<Long> themeIds = categoryMapper.selectList(new QueryWrapper<KnowledgeCategory>()
+                        .eq("parent_id", langCat.getId()))
+                .stream().map(KnowledgeCategory::getId).toList();
+        if (themeIds.isEmpty()) {
+            return List.of();
+        }
+        return this.baseMapper.selectList(new QueryWrapper<KnowledgePoint>()
+                .in("category_id", themeIds).eq("status", 1).orderByAsc("sort").orderByAsc("id"));
+    }
 
     @Override
     public List<CategoryNodeVO> getTree() {

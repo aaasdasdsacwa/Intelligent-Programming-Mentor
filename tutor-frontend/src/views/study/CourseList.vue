@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onActivated } from 'vue'
+import { ref, computed, onMounted, onActivated } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import axios from 'axios'
 import { ElMessage } from 'element-plus'
@@ -74,6 +74,11 @@ const init = () => {
   }
 }
 onActivated(init)
+
+// 学习会话埋点：进入课程中心
+onMounted(() => {
+  axios.post('/api/session/start', { sessionType: 'knowledge' }).catch(() => {})
+})
 
 const currentChapter = computed(() =>
     (detail.value?.chapters || []).find(c => c.id === currentChapterId.value))

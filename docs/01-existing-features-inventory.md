@@ -41,7 +41,7 @@
 | 模块 | 现状职责 | 未来阶段改造方向 |
 |---|---|---|
 | `UserController` / `UserService(Impl)` | 注册/登录/注销/改密；Session(`user_login_state`) + 盐值 MD5；登录用户每次从库重查防封禁 | 阶段 2 加 `user_profile` 读写接口；阶段 8 后台用户管理 |
-| `PathController` / `LearningPathService(Impl)` | AI 生成路线（JSON 约束 Prompt）、节点详情懒加载落库缓存（`path_node.detail`）、节点状态流转、AC 后按 `matched_tag` 自动推进 | 阶段 4 挂 `knowledge_point_id`、动态调整 + `path_adjustment_record` |
+| `PathController` / `LearningPathService(Impl)` | AI 生成路线（JSON 约束 Prompt）、节点详情懒加载落库缓存（`path_node.detail`）、节点状态流转、AC 后按 `matched_tag` 自动推进 | ✅ 阶段 4 完成：挂 `knowledge_point_id`（受控清单注入+降级匹配）、动态调整 + `path_adjustment_record`、`GET /path/my`（修复 pathId=latest 解析）、顺序校验、进度重算、旧路线归档 |
 | `ProblemController` / `ProblemService(Impl)` | 分页多条件查询 + VO 脱敏（隐藏测试用例） | 阶段 5 知识点关联（`problem_knowledge`）与推荐 |
 | `JudgeController` / `JudgeService(Impl)` / `sandbox/DockerSandboxImpl` | Docker 5 语言判题（128MB/单核/禁网/5s TLE）、输出归一化比对、自拟输入调试 `/judge/run`、AC 联动路线进度 | 阶段 7 拆分 `judge_record` 明细、判题参数化（`time_limit_ms`/`memory_limit_mb`） |
 | `QaController` / `QaService(Impl)` | 多轮问答；Redis List `tutor:chat_history:{userId}`（保留 10 条、TTL 1h，故障降级单轮） | 阶段 6 升级 AI 导师（渐进式提示）；阶段 8 迁 `ai_chat_session`/`ai_chat_message` 表 |

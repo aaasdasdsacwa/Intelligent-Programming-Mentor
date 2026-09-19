@@ -155,7 +155,7 @@ const routes = [
     // ── 旧路径兼容 redirect ──
     {
         path: '/workspace/problems',
-        redirect: '/workspace/practice/problems'
+        redirect: '/workspace/coding/problems'
     },
     {
         path: '/workspace/submissions',

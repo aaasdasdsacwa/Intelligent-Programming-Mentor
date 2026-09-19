@@ -39,7 +39,8 @@ const startAssessment = async () => {
 const init = async () => {
   loading.value = true
   try {
-    if (step.value === 2 || step.value === 3) return
+    // 答题中（step 2）不打断；结果页（step 3）重进时按最新状态回确认页，无需刷新
+    if (step.value === 2) return
     const res = await axios.get('/api/assessment/status')
     if (res.data.code !== 0) {
       step.value = 1
@@ -85,9 +86,9 @@ const startNewRound = () => {
 }
 
 onMounted(init)
-// keep-alive 页面：每次切回时重检状态，避免展示陈旧步骤
+// keep-alive 页面：每次切回时重检状态（答题中除外），完成后切回自动显示确认页
 onActivated(() => {
-  if (step.value !== 3) init()
+  if (step.value !== 2) init()
 })
 </script>
 

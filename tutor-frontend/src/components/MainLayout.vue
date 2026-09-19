@@ -62,6 +62,8 @@ const fetchUser = async () => {
 
 // 退出登录
 const handleLogout = async () => {
+  // 结算学习会话（fire-and-forget，失败静默）
+  axios.post('/api/session/end').catch(() => {})
   try {
     const res = await axios.post('/api/user/logout')
     if (res.data.code === 0) {

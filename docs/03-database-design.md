@@ -4,6 +4,7 @@
 > 各阶段按第 5 节计划执行 DDL，落盘到 `db/phaseN_*.sql`；已落库的表标注 ✅。
 > 进度：阶段 2（能力评估与画像）5 张表 ✅ 已建（2026-09-18，`db/phase2_tables.sql`，含 216 道种子题：Java 72 + Python/C++/Go/JavaScript 各 36）。
 > 进度：阶段 3（知识体系与掌握度）7 张表 ✅ 已建（2026-09-18，`db/phase3_tables.sql`，含 30 分类 + 108 知识点 + 96 依赖关系 + 5 课 20 章 22 资源种子，并回填 assessment_question.knowledge_point_id）。
+> 进度：阶段 4（动态学习路径）3 张表 ✅ 已建 + 2 张加列 ✅（2026-09-19，`db/phase4_tables.sql`，无种子数据，行为/会话/调整记录均为运行时产生）。
 
 ## 1. 设计约定
 
@@ -216,7 +217,7 @@
 
 ### 3.6 【学习行为】2 张（阶段 4）
 
-**learning_record** — 学习行为明细（掌握度重算与学习分析的数据源）
+**learning_record** — 学习行为明细（掌握度重算与学习分析的数据源）✅（2026-09-19 已落库）
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
@@ -231,7 +232,9 @@
 | record_time | DATETIME | 行为发生时间 |
 | + 公共列 | | KEY `idx_user_time`(user_id, record_time) |
 
-**study_session** — 学习会话（登录到退出的连续学习段）
+> 采集落点（已实现）：节点精讲/课程详情 → learn；判题提交 → code（AC 命中路线节点带知识点）；测评收尾 → assess。采集失败只 log 不阻断业务；阶段 5 增量重算时按时间窗聚合消费。
+
+**study_session** — 学习会话（进入模块到离开的连续学习段）✅（2026-09-19 已落库）
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
@@ -242,6 +245,8 @@
 | end_time | DATETIME NULL | 结束 |
 | duration | INT NULL | 时长（秒） |
 | + 公共列 | | KEY `idx_user_id` |
+
+> 埋点方式（已实现）：前端进模块页 POST /session/start（新会话自动结算上一未结束会话），退出登录 POST /session/end；同用户同时仅一条 open 会话。
 
 ### 3.7 【题库】3 张（阶段 5）
 
@@ -296,11 +301,11 @@
 
 ### 3.9 【学习路径】3 张（阶段 4）
 
-**learning_path（现有，加列）**：阶段 4 加 `status VARCHAR(20) DEFAULT 'active'`（active/archived）、`progress TINYINT DEFAULT 0`（0-100）。
+**learning_path（现有，加列）** ✅（2026-09-19 已落库）：阶段 4 加 `status VARCHAR(20) DEFAULT 'active'`（active/archived）、`progress TINYINT DEFAULT 0`（0-100，节点状态变化后重算）。
 
-**path_node（现有，加列）**：阶段 4 加 `knowledge_point_id BIGINT NULL`（正式挂知识点；`matched_tag` 保留过渡）。
+**path_node（现有，加列）** ✅（2026-09-19 已落库）：阶段 4 加 `knowledge_point_id BIGINT NULL`（正式挂知识点；`matched_tag` 保留过渡）。绑定方式：AI 生成时从该语言受控知识点清单中选取 pointTag 输出，后端精确匹配 + 五级降级兜底（失败置 NULL 不阻断）。
 
-**path_adjustment_record** — 路线调整记录（动态路径的核心凭证，论文素材）
+**path_adjustment_record** — 路线调整记录（动态路径的核心凭证，论文素材）✅（2026-09-19 已落库）
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
@@ -312,6 +317,8 @@
 | before_snapshot | JSON | 调整前节点快照 |
 | after_snapshot | JSON | 调整后节点快照 |
 | + 公共列 | | KEY `idx_path_id` |
+
+> 触发场景（已实现）：① 测评收尾 mastery_change——active 路线中对应知识点掌握度 ≥70 的未完成节点自动标记完成（system 触发，before/after 快照存证）；② 重新生成路线 manual——旧路线归档（user 触发，after 为 []）。快照结构：`{"nodes":[{nodeId,name,sequence,status,pointId}]}`。
 
 ### 3.10 【AI】3 张（阶段 6）
 
@@ -378,7 +385,7 @@
 |---|---|---|
 | 2 能力评估与画像 ✅ | user_profile、assessment、assessment_question、assessment_record、user_skill_profile（5，已落盘 phase2_tables.sql） | — |
 | 3 知识体系与掌握度 ✅ | knowledge_category、knowledge_point（+tag）、knowledge_relation、course、course_chapter、learning_resource、user_knowledge_mastery（7，已落盘 phase3_tables.sql） | — |
-| 4 动态学习路径 | learning_record、study_session、path_adjustment_record（3） | ALTER learning_path(+status,+progress)、ALTER path_node(+knowledge_point_id) |
+| 4 动态学习路径 ✅ | learning_record、study_session、path_adjustment_record（3，已落盘 phase4_tables.sql） | ALTER learning_path(+status,+progress)、ALTER path_node(+knowledge_point_id) ✅ |
 | 5 智能练习 | problem_knowledge、wrong_question（2） | ALTER problem(+accepted_count,+submit_count) |
 | 6 AI 助手升级 | ai_chat_session、ai_chat_message、ai_analysis_record（3） | — |
 | 7 学习分析与个人中心 | judge_record、user_favorite、notification（3） | RENAME question_submit→code_submission、ALTER problem(+time_limit_ms,+memory_limit_mb) |
@@ -398,3 +405,4 @@
 |---|---|---|
 | `db/phase2_tables.sql` | 5 建表 + assessment 种子 1 条 + 题目种子 216 条（Java 72 + 4 语言各 36；固定 id + INSERT IGNORE 幂等 + language 列幂等迁移） | 2026-09-18 ✅ |
 | `db/phase3_tables.sql` | 7 建表 + 分类种子 30 + 知识点种子 108（tag 对齐题库）+ 依赖关系 96 + 课程 5/章节 20（Markdown 讲义，5 语言各 4 章）/资源 22 + 回填 assessment_question.knowledge_point_id（按 tag JOIN，幂等） | 2026-09-18 ✅ |
+| `db/phase4_tables.sql` | 3 建表（learning_record/study_session/path_adjustment_record）+ 2 幂等 ALTER（learning_path +status/+progress、path_node +knowledge_point_id，DEFAULT 自动回填老数据） | 2026-09-19 ✅ |

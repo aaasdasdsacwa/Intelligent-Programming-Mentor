@@ -1,6 +1,7 @@
 package com.tutor.smart.model.entity;
 
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.TableName;
@@ -28,9 +29,16 @@ public class PathNode implements Serializable {
 
     private String matchedTag;   // 关联题库的标签 (如 "java-basics")
 
+    /** 关联知识点（阶段4加列，正式挂 knowledge_point；matchedTag 保留过渡） */
+    private Long knowledgePointId;
+
     private Integer sequence;    // 排序顺序
 
     private Integer status;      // 完成状态：0-未开始，1-学习中，2-已完成
+
+    /** AI 生成时输出的知识点 tag（阶段4 Prompt 注入受控清单，仅反序列化用，不落库） */
+    @TableField(exist = false)
+    private String pointTag;
 
     private LocalDateTime createTime;
 

@@ -27,7 +27,10 @@ import com.tutor.smart.model.vo.ThemeResultVO;
 import com.tutor.smart.model.vo.UserProfileVO;
 import com.tutor.smart.service.AiJudgeService;
 import com.tutor.smart.service.AssessmentService;
+import com.tutor.smart.service.LearningPathService;
+import com.tutor.smart.service.LearningRecordService;
 import com.tutor.smart.service.MasteryService;
+import com.tutor.smart.service.PathAdjustService;
 import com.tutor.smart.service.UserProfileService;
 import com.tutor.smart.service.UserService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -76,6 +79,15 @@ public class AssessmentServiceImpl extends ServiceImpl<AssessmentRecordMapper, A
 
     @Autowired
     private MasteryService masteryService;
+
+    @Autowired
+    private LearningRecordService learningRecordService;
+
+    @Autowired
+    private PathAdjustService pathAdjustService;
+
+    @Autowired
+    private LearningPathService learningPathService;
 
     @Autowired
     private AiJudgeService aiJudgeService;
@@ -506,6 +518,27 @@ public class AssessmentServiceImpl extends ServiceImpl<AssessmentRecordMapper, A
             masteryService.writeFromAssessment(record.getUserId(), answers);
         } catch (Exception e) {
             log.error("知识点掌握度写入失败, userId: {}, recordId: {}", record.getUserId(), record.getId(), e);
+        }
+
+        // 学习行为采集 + 掌握度驱动的路线调整（阶段4，失败不阻断测评落库）
+        try {
+            learningRecordService.record(record.getUserId(), "assess", null, null, null,
+                    null, "完成 " + record.getLanguage() + " 能力测评，得分 " + record.getScore());
+            pathAdjustService.adjustByMastery(record.getUserId());
+        } catch (Exception e) {
+            log.error("测评后路线调整失败, userId: {}, recordId: {}", record.getUserId(), record.getId(), e);
+        }
+
+        // 自动更新学习路线：按画像偏好语言/方向生成知识树路线（旧路线归档；掌握度初始化已在上一步完成）
+        try {
+            UserProfileVO profile = userProfileService.getProfileVO(record.getUserId());
+            if (profile != null && StringUtils.isNotBlank(profile.getPreferredLanguage())) {
+                learningPathService.generateTemplatePath(record.getUserId(),
+                        profile.getPreferredLanguage(),
+                        StringUtils.defaultIfBlank(profile.getTargetDirection(), "综合学习"));
+            }
+        } catch (Exception e) {
+            log.error("测评后自动生成路线失败, userId: {}, recordId: {}", record.getUserId(), record.getId(), e);
         }
     }
 

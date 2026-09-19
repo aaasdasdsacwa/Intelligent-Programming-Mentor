@@ -7,19 +7,19 @@
 | 模块 | 页面 | 路由 | 组件文件（src/views/） | 类型 | 上线阶段 |
 |---|---|---|---|---|---|
 | — | 登录/注册 | `/login` | `login/Index.vue` | 保留 | 已上线 |
-| 学习首页 | 学习首页 | `/workspace/home` | `home/Index.vue` | 占位 | 阶段 2 |
-| 学习路线 | 学习路线 | `/workspace/roadmap` | `roadmap/Index.vue` | 保留 | 已上线（阶段 4 升级） |
-| 能力中心 | 能力画像 | `/workspace/ability/profile` | `ability/AbilityProfile.vue` | 占位 | 阶段 2 |
-| 能力中心 | 知识点掌握度 | `/workspace/ability/mastery` | `ability/KnowledgeMastery.vue` | 占位 | 阶段 3 |
-| 能力中心 | 能力评估 | `/workspace/ability/assessment` | `ability/Assessment.vue` | 占位 | 阶段 2 |
-| 学习中心 | 知识体系 | `/workspace/study/knowledge` | `study/KnowledgeSystem.vue` | 占位 | 阶段 3 |
-| 学习中心 | 课程中心 | `/workspace/study/courses` | `study/CourseList.vue` | 占位 | 阶段 3 |
-| 学习中心 | 知识点详情 | `/workspace/study/point/:id` | `study/KnowledgePointDetail.vue` | 占位·隐藏路由 | 阶段 3 |
-| 智能练习 | 推荐练习 | `/workspace/practice/recommend` | `practice/RecommendPractice.vue` | 占位 | 阶段 4 |
-| 智能练习 | 题库中心 | `/workspace/practice/problems` | `problems/ProblemList.vue` | 保留·改挂载 | 已上线 |
+| 学习首页 | 学习首页 | `/workspace/home` | `home/Index.vue` | 已实现 | 阶段 2 ✅ |
+| 学习路线 | 学习路线 | `/workspace/roadmap` | `roadmap/Index.vue` | 已实现 | 已上线（阶段 4 升级 ✅：动态路线/调整记录/进度） |
+| 能力中心 | 能力画像 | `/workspace/ability/profile` | `ability/AbilityProfile.vue` | 已实现 | 阶段 2 ✅ |
+| 能力中心 | 知识点掌握度 | `/workspace/ability/mastery` | `ability/KnowledgeMastery.vue` | 已实现 | 阶段 3 ✅ |
+| 能力中心 | 能力评估 | `/workspace/ability/assessment` | `ability/Assessment.vue` | 已实现 | 阶段 2 ✅ |
+| 学习中心 | 知识体系 | `/workspace/study/knowledge` | `study/KnowledgeSystem.vue` | 已实现 | 阶段 3 ✅ |
+| 学习中心 | 课程中心 | `/workspace/study/courses` | `study/CourseList.vue` | 已实现 | 阶段 3 ✅ |
+| 学习中心 | 知识点详情 | `/workspace/study/point/:id` | `study/KnowledgePointDetail.vue` | 已实现·隐藏路由 | 阶段 3 ✅ |
+| 智能练习 | 推荐练习 | `/workspace/practice/recommend` | `practice/RecommendPractice.vue` | 已实现 | 阶段 4 ✅ |
+| 智能练习 | 题库中心 | `/workspace/practice/problems` | `problems/ProblemList.vue` | 已实现 | 阶段 4 ✅（客观题库：选择/判断/简答 216 题按语言/主题/题型/难度浏览） |
 | 智能练习 | 错题本 | `/workspace/practice/wrong` | `practice/WrongBook.vue` | 占位 | 阶段 5 |
 | 智能练习 | 强化训练 | `/workspace/practice/strengthen` | `practice/Strengthen.vue` | 占位 | 阶段 5 |
-| 编程实践 | 编程题 | `/workspace/coding/problems` | `coding/CodingProblems.vue` | 占位 | 阶段 5 |
+| 编程实践 | 编程题 | `/workspace/coding/problems` | `coding/CodingProblems.vue` | 已实现 | 阶段 4 ✅（编程题列表，原题库中心内容迁入，支持路线图挑战模式） |
 | 编程实践 | 在线编程 | `/workspace/coding/editor` | `coding/OnlineEditor.vue` | 占位 | 阶段 5 |
 | 编程实践 | 提交记录 | `/workspace/coding/submissions` | `problems/SubmissionHistory.vue` | 保留·改挂载 | 已上线 |
 | 编程实践 | 项目实战 | `/workspace/coding/projects` | `coding/Projects.vue` | 占位 | 阶段 8 |

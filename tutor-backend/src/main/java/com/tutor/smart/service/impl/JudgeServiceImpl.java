@@ -19,6 +19,8 @@ import com.tutor.smart.sandbox.CodeSandbox;
 import com.tutor.smart.sandbox.model.ExecuteCodeRequest;
 import com.tutor.smart.sandbox.model.ExecuteCodeResponse;
 import com.tutor.smart.service.JudgeService;
+import com.tutor.smart.service.LearningRecordService;
+import com.tutor.smart.service.PathAdjustService;
 import com.tutor.smart.service.ProblemService;
 import com.tutor.smart.service.UserService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -56,6 +58,12 @@ public class JudgeServiceImpl implements JudgeService {
     // 💡 注入提交历史数据的 Mapper 数据库操作接口
     @Autowired
     private QuestionSubmitMapper questionSubmitMapper;
+
+    @Autowired
+    private PathAdjustService pathAdjustService;
+
+    @Autowired
+    private LearningRecordService learningRecordService;
 
     @Override
     @Transactional(rollbackFor = Exception.class) // 支持事务，防止进度更新出错不回滚
@@ -101,7 +109,7 @@ public class JudgeServiceImpl implements JudgeService {
                 log.info("用户代码评测通过 (Accepted)！");
 
                 // 5. 核心探针：尝试更新用户的路线图节点进度
-                tryUpdateUserProgress(loginUser.getId(), problem.getTags(), submitVO);
+                tryUpdateUserProgress(loginUser.getId(), problem.getTags(), problem.getId(), submitVO);
 
             } else {
                 submitVO.setStatus(1); // 1 - WA 答案错误
@@ -121,6 +129,20 @@ public class JudgeServiceImpl implements JudgeService {
 
         questionSubmitMapper.insert(questionSubmit); // 数据库新增提交历史记录 [2]
         log.info("💾 数据落盘：成功将本次提交记录持久化至数据库，提交 ID: {}", questionSubmit.getId());
+
+        // 学习行为采集：未命中路线节点的提交记 code（命中节点的已在 tryUpdateUserProgress 内记录）
+        if (!Boolean.TRUE.equals(submitVO.getNodeUpdated())) {
+            String resultText = switch (submitVO.getStatus()) {
+                case 0 -> "AC";
+                case 1 -> "WA";
+                case 2 -> "CE";
+                case 3 -> "RE";
+                case 4 -> "TLE";
+                default -> "提交";
+            };
+            learningRecordService.record(loginUser.getId(), "code", null, null,
+                    problem.getId(), null, resultText + "：" + problem.getTitle());
+        }
 
         return submitVO;
     }
@@ -177,16 +199,16 @@ public class JudgeServiceImpl implements JudgeService {
     }
 
     /**
-     * 智能匹配并更新路线图进度
+     * 智能匹配并更新路线图进度（阶段4：仅匹配 active 路线；命中后记 code 行为 + 重算进度）
      */
-    private void tryUpdateUserProgress(Long userId, String problemTags, SubmitVO submitVO) {
+    private void tryUpdateUserProgress(Long userId, String problemTags, Long problemId, SubmitVO submitVO) {
         if (StringUtils.isBlank(problemTags)) {
             return;
         }
 
-        // 1. 查找用户当前正在学习的路线主表
+        // 1. 查找用户当前进行中的路线（仅 active，archived 不再参与匹配）
         QueryWrapper<LearningPath> pathQuery = new QueryWrapper<>();
-        pathQuery.eq("user_id", userId);
+        pathQuery.eq("user_id", userId).eq("status", "active");
         List<LearningPath> paths = learningPathMapper.selectList(pathQuery);
         if (paths == null || paths.isEmpty()) {
             return;
@@ -208,6 +230,13 @@ public class JudgeServiceImpl implements JudgeService {
                     // 3. 联动成功：将节点状态更新为 2 (已完成)
                     targetNode.setStatus(2);
                     pathNodeMapper.updateById(targetNode);
+
+                    // 重算路线进度
+                    pathAdjustService.recalcProgress(path.getId());
+
+                    // 学习行为采集：AC 命中路线节点（带关联知识点）
+                    learningRecordService.record(userId, "code", targetNode.getKnowledgePointId(), null,
+                            problemId, null, "AC 通过，完成路线阶段：" + targetNode.getNodeName());
 
                     submitVO.setNodeUpdated(true);
                     submitVO.setUpdatedNodeName(targetNode.getNodeName());
