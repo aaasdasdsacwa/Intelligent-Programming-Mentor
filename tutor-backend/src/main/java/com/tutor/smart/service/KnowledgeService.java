@@ -3,6 +3,7 @@ package com.tutor.smart.service;
 import com.tutor.smart.model.entity.KnowledgePoint;
 import com.tutor.smart.model.vo.CategoryNodeVO;
 import com.tutor.smart.model.vo.PointDetailVO;
+import com.tutor.smart.model.vo.ProblemVO;
 
 import java.util.List;
 
@@ -26,4 +27,9 @@ public interface KnowledgeService {
      * 语言值兼容前端表单（Java/Python/Go/CPlusPlus/JavaScript）
      */
     List<KnowledgePoint> listPointsByLanguage(String language);
+
+    /**
+     * 知识点关联编程题（阶段5：problem_knowledge 多对多，详情页挂题）
+     */
+    List<ProblemVO> listProblemsByPoint(Long pointId);
 }

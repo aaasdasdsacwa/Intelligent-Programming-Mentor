@@ -21,6 +21,12 @@ public interface AiJudgeService {
     JudgeResult judgeShortAnswer(AssessmentQuestion question, String studentAnswer);
 
     /**
+     * 纯关键词判分（不调 AI，快且确定）：强化训练/错题再练等高频即时反馈场景专用，
+     * 正式测评仍走 judgeShortAnswer（AI + 关键词降级）。
+     */
+    JudgeResult judgeShortAnswerLocal(AssessmentQuestion question, String studentAnswer);
+
+    /**
      * 生成能力评价摘要（失败自动降级模板文案）
      */
     String generateSummary(UserProfileVO profile, List<ThemeResultVO> themeResults, Integer totalScore);

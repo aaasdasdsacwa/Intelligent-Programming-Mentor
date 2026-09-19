@@ -12,11 +12,14 @@ const router = useRouter()
 const detail = ref(null)
 const loading = ref(true)
 const notFound = ref(false)
+// 关联编程题（阶段5：problem_knowledge 多对多）
+const problems = ref([])
 
 const load = async () => {
   loading.value = true
   notFound.value = false
   detail.value = null
+  problems.value = []
   try {
     const res = await axios.get(`/api/knowledge/point/${route.params.id}`)
     if (res.data.code === 0) {
@@ -31,6 +34,14 @@ const load = async () => {
   } finally {
     loading.value = false
   }
+  // 关联编程题独立加载，失败不阻断详情
+  axios.get(`/api/knowledge/point/${route.params.id}/problems`)
+      .then(res => {
+        if (res.data.code === 0) {
+          problems.value = res.data.data || []
+        }
+      })
+      .catch(() => {})
 }
 // keep-alive 的 :key=fullPath 保证换 id 重建实例，onMounted 每次都会执行
 onMounted(load)
@@ -67,6 +78,7 @@ const resourceIcon = (type) => type === 'video' ? VideoCamera : (type === 'pdf' 
 const goPoint = (id) => router.push(`/workspace/study/point/${id}`)
 const goBack = () => router.push('/workspace/study/knowledge')
 const goChapter = (ch) => router.push({ path: '/workspace/study/courses', query: { course: ch.courseId, chapter: ch.chapterId } })
+const goProblem = (id) => router.push(`/problems/${id}`)
 
 const formatTime = (t) => t ? String(t).replace('T', ' ').slice(0, 16) : '—'
 </script>
@@ -218,6 +230,23 @@ const formatTime = (t) => t ? String(t).replace('T', ' ').slice(0, 16) : '—'
           </div>
         </div>
         <el-empty v-else description="暂无关联课程章节" :image-size="70" />
+      </div>
+
+      <!-- 关联编程题卡（阶段5：problem_knowledge） -->
+      <div class="section-card" v-if="problems.length">
+        <h3 class="section-title">关联编程题</h3>
+        <div class="problem-list">
+          <div
+              v-for="p in problems"
+              :key="p.id"
+              class="problem-item"
+              @click="goProblem(p.id)"
+          >
+            <div class="problem-title">{{ p.title }}</div>
+            <el-tag size="small" effect="plain" :type="difficultyType(p.difficulty)">{{ difficultyText(p.difficulty) }}</el-tag>
+            <span v-if="p.tags" class="problem-tags">{{ p.tags }}</span>
+          </div>
+        </div>
       </div>
     </template>
   </div>
@@ -488,6 +517,38 @@ const formatTime = (t) => t ? String(t).replace('T', ' ').slice(0, 16) : '—'
 }
 
 .chapter-arrow {
+  color: #94a3b8;
+}
+
+.problem-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.problem-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 11px 14px;
+  cursor: pointer;
+  transition: border-color 0.15s ease;
+}
+
+.problem-item:hover {
+  border-color: #3b82f6;
+}
+
+.problem-title {
+  font-size: 14px;
+  color: #0f172a;
+  flex: 1;
+}
+
+.problem-tags {
+  font-size: 12px;
   color: #94a3b8;
 }
 </style>

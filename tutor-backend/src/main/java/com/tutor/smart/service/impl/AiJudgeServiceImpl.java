@@ -72,6 +72,14 @@ public class AiJudgeServiceImpl implements AiJudgeService {
     }
 
     @Override
+    public JudgeResult judgeShortAnswerLocal(AssessmentQuestion question, String studentAnswer) {
+        if (StringUtils.isBlank(studentAnswer)) {
+            return new JudgeResult(0, "未作答");
+        }
+        return keywordFallback(question, studentAnswer);
+    }
+
+    @Override
     public String generateSummary(UserProfileVO profile, List<ThemeResultVO> themeResults, Integer totalScore) {
         try {
             CompletableFuture<String> future = CompletableFuture.supplyAsync(() -> {

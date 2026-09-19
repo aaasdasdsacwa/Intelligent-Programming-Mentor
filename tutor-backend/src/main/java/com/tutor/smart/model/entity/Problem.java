@@ -28,6 +28,12 @@ public class Problem implements Serializable {
 
     private String tags;
 
+    /** 通过次数（阶段5） */
+    private Integer acceptedCount;
+
+    /** 提交次数（阶段5） */
+    private Integer submitCount;
+
     private String inputCase;
 
     private String outputCase;

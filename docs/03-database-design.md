@@ -195,7 +195,7 @@
 | id | BIGINT | 主键 |
 | user_id | BIGINT | 用户 |
 | knowledge_point_id | BIGINT | 知识点 |
-| mastery_level | TINYINT | 掌握度 0-100（最近一次测评逐题加权折算，覆盖语义；阶段 5 起行为增量重算，算法综合：正确率/难度/错误次数/近期表现/编程结果） |
+| mastery_level | TINYINT | 掌握度 0-100（测评逐题加权折算，覆盖语义；阶段 5 起行为增量重算：消费 learning_record 对错行为，EMA 渐进式调整并联动路线调整）✅ |
 | correct_count | INT | 累计答对次数（测评折算值） |
 | wrong_count | INT | 累计答错次数（测评折算值） |
 | last_learn_time | DATETIME NULL | 最近学习时间 |
@@ -250,16 +250,9 @@
 
 ### 3.7 【题库】3 张（阶段 5）
 
-**problem（现有，加列）**
+**problem（现有，加列）** ✅（2026-09-19 已落库）：阶段 5 加 `accepted_count`（通过次数）、`submit_count`（提交次数），判题钩子自动增量，落库时从 question_submit 回填历史统计。
 
-| 阶段 | 加列 | 类型 | 说明 |
-|---|---|---|---|
-| 5 | accepted_count | INT | 通过次数 |
-| 5 | submit_count | INT | 提交次数 |
-| 7 | time_limit_ms | INT | 时间限制（ms），替代硬编码 5000ms |
-| 7 | memory_limit_mb | INT | 内存限制（MB），替代硬编码 128MB |
-
-**problem_knowledge** — 题目-知识点关联（多对多）
+**problem_knowledge** — 题目-知识点关联（多对多）✅（2026-09-19 已落库）
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
@@ -268,17 +261,22 @@
 | knowledge_point_id | BIGINT | 知识点 |
 | + 公共列 | | UNIQUE `uk_problem_point`(problem_id, knowledge_point_id) |
 
-**wrong_question** — 错题本（阶段 5）
+> 种子数据：15 道编程题按 tags 就近映射 ~33 行（P7 学生类创建、P13 爬楼梯因知识树无 Java-OOP/DP 主题不硬凑，留空）。用途：判题行为知识点归因、路线节点按知识点匹配、知识点详情页挂题。
+
+**wrong_question** — 错题本（阶段 5）✅（2026-09-19 已落库）
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | id | BIGINT | 主键 |
 | user_id | BIGINT | 用户 |
-| problem_id | BIGINT | 错题 |
+| question_type | VARCHAR(20) | code 编程题 / objective 客观题（设计稿修订：错题来源有 problem 与 assessment_question 两张题表，problem_id 需跨表引用） |
+| problem_id | BIGINT | 错题 id（按 question_type 指向 problem.id 或 assessment_question.id） |
 | wrong_count | INT | 错误次数 |
 | last_wrong_time | DATETIME | 最近错误时间 |
 | mastery_status | TINYINT | 0 未掌握 / 1 已掌握 / 2 已加强 |
-| + 公共列 | | UNIQUE `uk_user_problem`(user_id, problem_id) |
+| + 公共列 | | UNIQUE `uk_user_q`(user_id, question_type, problem_id) |
+
+> 沉淀链路（已实现）：判题 WA/CE/RE/TLE → 记 code 错（次数+1、置 0），AC → 置 1 已掌握；强化训练答错 → 记 objective 错，答对 → 置 2 已加强；错题再练单题更新状态并触发掌握度重算。
 
 ### 3.8 【编程】2 张（阶段 7）
 
@@ -386,7 +384,7 @@
 | 2 能力评估与画像 ✅ | user_profile、assessment、assessment_question、assessment_record、user_skill_profile（5，已落盘 phase2_tables.sql） | — |
 | 3 知识体系与掌握度 ✅ | knowledge_category、knowledge_point（+tag）、knowledge_relation、course、course_chapter、learning_resource、user_knowledge_mastery（7，已落盘 phase3_tables.sql） | — |
 | 4 动态学习路径 ✅ | learning_record、study_session、path_adjustment_record（3，已落盘 phase4_tables.sql） | ALTER learning_path(+status,+progress)、ALTER path_node(+knowledge_point_id) ✅ |
-| 5 智能练习 | problem_knowledge、wrong_question（2） | ALTER problem(+accepted_count,+submit_count) |
+| 5 智能练习 ✅ | problem_knowledge、wrong_question（2，已落盘 phase5_tables.sql） | ALTER problem(+accepted_count,+submit_count) ✅ |
 | 6 AI 助手升级 | ai_chat_session、ai_chat_message、ai_analysis_record（3） | — |
 | 7 学习分析与个人中心 | judge_record、user_favorite、notification（3） | RENAME question_submit→code_submission、ALTER problem(+time_limit_ms,+memory_limit_mb) |
 | 8 后台管理 | 无（管理端复用现有表）；可选 operator_log 待定 | — |
@@ -406,3 +404,6 @@
 | `db/phase2_tables.sql` | 5 建表 + assessment 种子 1 条 + 题目种子 216 条（Java 72 + 4 语言各 36；固定 id + INSERT IGNORE 幂等 + language 列幂等迁移） | 2026-09-18 ✅ |
 | `db/phase3_tables.sql` | 7 建表 + 分类种子 30 + 知识点种子 108（tag 对齐题库）+ 依赖关系 96 + 课程 5/章节 20（Markdown 讲义，5 语言各 4 章）/资源 22 + 回填 assessment_question.knowledge_point_id（按 tag JOIN，幂等） | 2026-09-18 ✅ |
 | `db/phase4_tables.sql` | 3 建表（learning_record/study_session/path_adjustment_record）+ 2 幂等 ALTER（learning_path +status/+progress、path_node +knowledge_point_id，DEFAULT 自动回填老数据） | 2026-09-19 ✅ |
+| `db/phase5_tables.sql` | 2 建表（problem_knowledge/wrong_question）+ 1 幂等 ALTER（problem +accepted_count/+submit_count）+ problem_knowledge 种子 33 行 + question_submit 统计回填 | 2026-09-19 ✅ |
+
+> 阶段 5 行为重算约定：learning_record.content 前缀作为对错解析键——practice「答对：/答错：」、code「AC：计对 / WA：/CE：/RE：/TLE：计错」；新增记录类型必须遵守该约定。重算为精确消费模式（调用方传入本次行为记录 id，同一记录只算一次），EMA 渐进调整后联动路线 mastery_change 调整。

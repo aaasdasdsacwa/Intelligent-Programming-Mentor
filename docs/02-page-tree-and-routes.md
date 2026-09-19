@@ -14,13 +14,13 @@
 | 能力中心 | 能力评估 | `/workspace/ability/assessment` | `ability/Assessment.vue` | 已实现 | 阶段 2 ✅ |
 | 学习中心 | 知识体系 | `/workspace/study/knowledge` | `study/KnowledgeSystem.vue` | 已实现 | 阶段 3 ✅ |
 | 学习中心 | 课程中心 | `/workspace/study/courses` | `study/CourseList.vue` | 已实现 | 阶段 3 ✅ |
-| 学习中心 | 知识点详情 | `/workspace/study/point/:id` | `study/KnowledgePointDetail.vue` | 已实现·隐藏路由 | 阶段 3 ✅ |
+| 学习中心 | 知识点详情 | `/workspace/study/point/:id` | `study/KnowledgePointDetail.vue` | 已实现·隐藏路由 | 阶段 3 ✅（阶段 5 加关联编程题区块） |
 | 智能练习 | 推荐练习 | `/workspace/practice/recommend` | `practice/RecommendPractice.vue` | 已实现 | 阶段 4 ✅ |
 | 智能练习 | 题库中心 | `/workspace/practice/problems` | `problems/ProblemList.vue` | 已实现 | 阶段 4 ✅（客观题库：选择/判断/简答 216 题按语言/主题/题型/难度浏览） |
-| 智能练习 | 错题本 | `/workspace/practice/wrong` | `practice/WrongBook.vue` | 占位 | 阶段 5 |
-| 智能练习 | 强化训练 | `/workspace/practice/strengthen` | `practice/Strengthen.vue` | 占位 | 阶段 5 |
+| 智能练习 | 错题本 | `/workspace/practice/wrong` | `practice/WrongBook.vue` | 已实现 | 阶段 5 ✅（编程/客观错题统一沉淀：筛选、再练判分、标记掌握、移除） |
+| 智能练习 | 强化训练 | `/workspace/practice/strengthen` | `practice/Strengthen.vue` | 已实现 | 阶段 5 ✅（薄弱点+错题驱动组卷、逐题即时反馈、整组权威判分、掌握度变化展示） |
 | 编程实践 | 编程题 | `/workspace/coding/problems` | `coding/CodingProblems.vue` | 已实现 | 阶段 4 ✅（编程题列表，原题库中心内容迁入，支持路线图挑战模式） |
-| 编程实践 | 在线编程 | `/workspace/coding/editor` | `coding/OnlineEditor.vue` | 占位 | 阶段 5 |
+| 编程实践 | 在线编程 | `/workspace/coding/editor` | `coding/OnlineEditor.vue` | 已实现 | 阶段 5 ✅（题目选择器 + Monaco 多语言 + 自拟输入调试 + 提交判题） |
 | 编程实践 | 提交记录 | `/workspace/coding/submissions` | `problems/SubmissionHistory.vue` | 保留·改挂载 | 已上线 |
 | 编程实践 | 项目实战 | `/workspace/coding/projects` | `coding/Projects.vue` | 占位 | 阶段 8 |
 | AI 助手 | AI 导师 | `/workspace/assistant/tutor` | `assistant/AiTutor.vue` | 占位 | 阶段 6 |

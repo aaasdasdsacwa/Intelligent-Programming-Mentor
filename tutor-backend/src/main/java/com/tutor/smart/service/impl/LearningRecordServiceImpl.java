@@ -18,10 +18,10 @@ import java.time.LocalDateTime;
 public class LearningRecordServiceImpl extends ServiceImpl<LearningRecordMapper, LearningRecord> implements LearningRecordService {
 
     @Override
-    public void record(Long userId, String recordType, Long knowledgePointId, Long resourceId,
+    public Long record(Long userId, String recordType, Long knowledgePointId, Long resourceId,
                        Long problemId, Integer duration, String content) {
         if (userId == null || recordType == null) {
-            return;
+            return null;
         }
         try {
             LearningRecord record = new LearningRecord();
@@ -34,8 +34,10 @@ public class LearningRecordServiceImpl extends ServiceImpl<LearningRecordMapper,
             record.setContent(content);
             record.setRecordTime(LocalDateTime.now());
             baseMapper.insert(record);
+            return record.getId();
         } catch (Exception e) {
             log.error("学习行为采集失败, userId: {}, recordType: {}", userId, recordType, e);
+            return null;
         }
     }
 }

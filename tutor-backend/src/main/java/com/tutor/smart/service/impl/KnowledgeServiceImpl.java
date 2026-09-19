@@ -10,6 +10,8 @@ import com.tutor.smart.mapper.KnowledgeCategoryMapper;
 import com.tutor.smart.mapper.KnowledgePointMapper;
 import com.tutor.smart.mapper.KnowledgeRelationMapper;
 import com.tutor.smart.mapper.LearningResourceMapper;
+import com.tutor.smart.mapper.ProblemKnowledgeMapper;
+import com.tutor.smart.mapper.ProblemMapper;
 import com.tutor.smart.mapper.UserKnowledgeMasteryMapper;
 import com.tutor.smart.model.entity.Course;
 import com.tutor.smart.model.entity.CourseChapter;
@@ -17,12 +19,15 @@ import com.tutor.smart.model.entity.KnowledgeCategory;
 import com.tutor.smart.model.entity.KnowledgePoint;
 import com.tutor.smart.model.entity.KnowledgeRelation;
 import com.tutor.smart.model.entity.LearningResource;
+import com.tutor.smart.model.entity.ProblemKnowledge;
 import com.tutor.smart.model.entity.UserKnowledgeMastery;
 import com.tutor.smart.model.vo.CategoryNodeVO;
 import com.tutor.smart.model.vo.PointDetailVO;
+import com.tutor.smart.model.vo.ProblemVO;
 import com.tutor.smart.service.KnowledgeService;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
+import org.springframework.beans.BeanUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -60,6 +65,12 @@ public class KnowledgeServiceImpl extends ServiceImpl<KnowledgePointMapper, Know
     @Autowired
     private UserKnowledgeMasteryMapper masteryMapper;
 
+    @Autowired
+    private ProblemKnowledgeMapper problemKnowledgeMapper;
+
+    @Autowired
+    private ProblemMapper problemMapper;
+
     /** 前端表单语言值 → 知识分类语言名（CPlusPlus 与分类名 C++ 不一致） */
     private static final Map<String, String> LANGUAGE_CATEGORY_MAP = Map.of(
             "Java", "Java", "Python", "Python", "Go", "Go", "CPlusPlus", "C++", "JavaScript", "JavaScript");
@@ -83,6 +94,25 @@ public class KnowledgeServiceImpl extends ServiceImpl<KnowledgePointMapper, Know
         }
         return this.baseMapper.selectList(new QueryWrapper<KnowledgePoint>()
                 .in("category_id", themeIds).eq("status", 1).orderByAsc("sort").orderByAsc("id"));
+    }
+
+    @Override
+    public List<ProblemVO> listProblemsByPoint(Long pointId) {
+        if (pointId == null || pointId <= 0) {
+            return List.of();
+        }
+        List<Long> problemIds = problemKnowledgeMapper.selectList(
+                        new QueryWrapper<ProblemKnowledge>().eq("knowledge_point_id", pointId))
+                .stream().map(ProblemKnowledge::getProblemId).distinct().toList();
+        if (problemIds.isEmpty()) {
+            return List.of();
+        }
+        return problemMapper.selectBatchIds(problemIds).stream()
+                .map(problem -> {
+                    ProblemVO vo = new ProblemVO();
+                    BeanUtils.copyProperties(problem, vo);
+                    return vo;
+                }).toList();
     }
 
     @Override

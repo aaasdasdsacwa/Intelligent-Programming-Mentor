@@ -9,16 +9,19 @@ import com.tutor.smart.mapper.AssessmentQuestionMapper;
 import com.tutor.smart.mapper.AssessmentRecordMapper;
 import com.tutor.smart.mapper.KnowledgeCategoryMapper;
 import com.tutor.smart.mapper.KnowledgePointMapper;
+import com.tutor.smart.mapper.LearningRecordMapper;
 import com.tutor.smart.mapper.UserKnowledgeMasteryMapper;
 import com.tutor.smart.model.dto.AssessmentAnswerItem;
 import com.tutor.smart.model.entity.AssessmentQuestion;
 import com.tutor.smart.model.entity.AssessmentRecord;
 import com.tutor.smart.model.entity.KnowledgeCategory;
 import com.tutor.smart.model.entity.KnowledgePoint;
+import com.tutor.smart.model.entity.LearningRecord;
 import com.tutor.smart.model.entity.UserKnowledgeMastery;
 import com.tutor.smart.model.enums.AssessmentLanguage;
 import com.tutor.smart.model.vo.MasteryOverviewVO;
 import com.tutor.smart.service.MasteryService;
+import com.tutor.smart.service.PathAdjustService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
@@ -63,6 +66,21 @@ public class MasteryServiceImpl extends ServiceImpl<UserKnowledgeMasteryMapper, 
 
     @Autowired
     private KnowledgeCategoryMapper categoryMapper;
+
+    @Autowired
+    private LearningRecordMapper learningRecordMapper;
+
+    @Autowired
+    private PathAdjustService pathAdjustService;
+
+    /** 行为重算窗口（天） */
+    private static final int BEHAVIOR_WINDOW_DAYS = 30;
+
+    /** 样本量饱和上限：10 次行为即视为充分样本 */
+    private static final int VOLUME_SATURATION = 10;
+
+    /** EMA 平滑系数：单次重算最多向行为正确率方向移动 50% 差距 */
+    private static final double EMA_FACTOR = 0.5;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -224,6 +242,145 @@ public class MasteryServiceImpl extends ServiceImpl<UserKnowledgeMasteryMapper, 
         }
     }
 
+    @Override
+    public Map<Long, Integer> recalcByBehavior(Long userId, List<Long> recordIds) {
+        Map<Long, Integer> changed = new HashMap<>();
+        if (userId == null || recordIds == null || recordIds.isEmpty()) {
+            return changed;
+        }
+        List<Long> ids = recordIds.stream().filter(id -> id != null).distinct().toList();
+        if (ids.isEmpty()) {
+            return changed;
+        }
+        List<LearningRecord> records = learningRecordMapper.selectBatchIds(ids);
+        if (records == null || records.isEmpty()) {
+            return changed;
+        }
+
+        // 按知识点聚合本次行为对错（content 前缀约定见 docs/03 阶段5标注）
+        Map<Long, BehaviorAggregation> aggMap = new HashMap<>();
+        for (LearningRecord record : records) {
+            if (!userId.equals(record.getUserId()) || record.getKnowledgePointId() == null) {
+                continue;
+            }
+            Boolean correct = parseCorrectness(record.getRecordType(), record.getContent());
+            if (correct == null) {
+                continue;
+            }
+            BehaviorAggregation agg = aggMap.computeIfAbsent(record.getKnowledgePointId(), k -> new BehaviorAggregation());
+            if (correct) {
+                agg.correct++;
+            } else {
+                agg.wrong++;
+            }
+            if (record.getRecordTime() != null
+                    && (agg.lastTime == null || record.getRecordTime().isAfter(agg.lastTime))) {
+                agg.lastTime = record.getRecordTime();
+            }
+        }
+        if (aggMap.isEmpty()) {
+            return changed;
+        }
+
+        QueryWrapper<UserKnowledgeMastery> masteryWrapper = new QueryWrapper<>();
+        masteryWrapper.eq("user_id", userId).in("knowledge_point_id", aggMap.keySet());
+        Map<Long, UserKnowledgeMastery> rowMap = baseMapper.selectList(masteryWrapper).stream()
+                .collect(Collectors.toMap(UserKnowledgeMastery::getKnowledgePointId, Function.identity(), (a, b) -> a));
+
+        for (Map.Entry<Long, BehaviorAggregation> entry : aggMap.entrySet()) {
+            Long pointId = entry.getKey();
+            BehaviorAggregation agg = entry.getValue();
+            int total = agg.correct + agg.wrong;
+            if (total == 0) {
+                continue;
+            }
+            double accuracy = (double) agg.correct / total;
+            // 样本量饱和因子：不足 10 次的行为只做小幅调整，防止单次行为剧烈扰动
+            double volume = Math.min(total, VOLUME_SATURATION) / (double) VOLUME_SATURATION;
+            UserKnowledgeMastery row = rowMap.get(pointId);
+            int current = row == null || row.getMasteryLevel() == null ? 0 : row.getMasteryLevel();
+            int newMastery = (int) Math.round(Math.max(0, Math.min(100,
+                    current + volume * (accuracy * 100 - current) * EMA_FACTOR)));
+
+            if (row == null) {
+                UserKnowledgeMastery m = new UserKnowledgeMastery();
+                m.setUserId(userId);
+                m.setKnowledgePointId(pointId);
+                m.setMasteryLevel(newMastery);
+                m.setCorrectCount(agg.correct);
+                m.setWrongCount(agg.wrong);
+                m.setLastPracticeTime(agg.lastTime);
+                try {
+                    baseMapper.insert(m);
+                    changed.put(pointId, newMastery);
+                } catch (DuplicateKeyException e) {
+                    // 并发窗口（如懒迁移同时插入）：重查后按更新处理
+                    log.warn("行为重算插入掌握度唯一键冲突，降级为更新, userId: {}, pointId: {}", userId, pointId);
+                    QueryWrapper<UserKnowledgeMastery> single = new QueryWrapper<>();
+                    single.eq("user_id", userId).eq("knowledge_point_id", pointId);
+                    row = baseMapper.selectOne(single);
+                    if (row == null) {
+                        log.error("行为重算冲突重查仍为空, userId: {}, pointId: {}", userId, pointId);
+                        continue;
+                    }
+                    applyBehaviorUpdate(row, agg, newMastery, changed, pointId);
+                }
+            } else {
+                applyBehaviorUpdate(row, agg, newMastery, changed, pointId);
+            }
+        }
+
+        // 闭环：行为重算后联动路线调整（active 路线中 mastery>=70 的节点自动完成）
+        try {
+            pathAdjustService.adjustByMastery(userId);
+        } catch (Exception e) {
+            log.warn("行为重算后路线调整失败（不阻断）, userId: {}", userId, e);
+        }
+        return changed;
+    }
+
+    private void applyBehaviorUpdate(UserKnowledgeMastery row, BehaviorAggregation agg,
+                                     int newMastery, Map<Long, Integer> changed, Long pointId) {
+        row.setCorrectCount((row.getCorrectCount() == null ? 0 : row.getCorrectCount()) + agg.correct);
+        row.setWrongCount((row.getWrongCount() == null ? 0 : row.getWrongCount()) + agg.wrong);
+        row.setMasteryLevel(newMastery);
+        if (agg.lastTime != null) {
+            row.setLastPracticeTime(agg.lastTime);
+        }
+        baseMapper.updateById(row);
+        changed.put(pointId, newMastery);
+    }
+
+    /**
+     * 行为对错解析（content 前缀约定）：practice「答对：」/「答错：」，code「AC：」计对、
+     * 「WA：」「CE：」「RE：」「TLE：」计错，其余（learn/assess 等）返回 null 跳过
+     */
+    private static Boolean parseCorrectness(String recordType, String content) {
+        if (content == null) {
+            return null;
+        }
+        if ("practice".equals(recordType)) {
+            if (content.startsWith("答对：")) {
+                return Boolean.TRUE;
+            }
+            if (content.startsWith("答错：")) {
+                return Boolean.FALSE;
+            }
+            return null;
+        }
+        if ("code".equals(recordType)) {
+            if (content.startsWith("AC：")) {
+                return Boolean.TRUE;
+            }
+            if (content.startsWith("WA：") || content.startsWith("CE：")
+                    || content.startsWith("RE：") || content.startsWith("TLE：")) {
+                return Boolean.FALSE;
+            }
+            return null;
+        }
+        return null;
+    }
+
     /**
      * 覆盖式 upsert：有则更新（最新测评刷新），无则插入；并发冲突降级为更新
      */
@@ -337,5 +494,14 @@ public class MasteryServiceImpl extends ServiceImpl<UserKnowledgeMasteryMapper, 
         private double total = 0;
         private int correct = 0;
         private int wrong = 0;
+    }
+
+    /**
+     * 单知识点行为对错聚合
+     */
+    private static class BehaviorAggregation {
+        private int correct = 0;
+        private int wrong = 0;
+        private LocalDateTime lastTime;
     }
 }

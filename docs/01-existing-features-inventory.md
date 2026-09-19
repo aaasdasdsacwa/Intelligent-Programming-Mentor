@@ -42,13 +42,15 @@
 |---|---|---|
 | `UserController` / `UserService(Impl)` | 注册/登录/注销/改密；Session(`user_login_state`) + 盐值 MD5；登录用户每次从库重查防封禁 | 阶段 2 加 `user_profile` 读写接口；阶段 8 后台用户管理 |
 | `PathController` / `LearningPathService(Impl)` | AI 生成路线（JSON 约束 Prompt）、节点详情懒加载落库缓存（`path_node.detail`）、节点状态流转、AC 后按 `matched_tag` 自动推进 | ✅ 阶段 4 完成：挂 `knowledge_point_id`（受控清单注入+降级匹配）、动态调整 + `path_adjustment_record`、`GET /path/my`（修复 pathId=latest 解析）、顺序校验、进度重算、旧路线归档 |
-| `ProblemController` / `ProblemService(Impl)` | 分页多条件查询 + VO 脱敏（隐藏测试用例） | 阶段 5 知识点关联（`problem_knowledge`）与推荐 |
-| `JudgeController` / `JudgeService(Impl)` / `sandbox/DockerSandboxImpl` | Docker 5 语言判题（128MB/单核/禁网/5s TLE）、输出归一化比对、自拟输入调试 `/judge/run`、AC 联动路线进度 | 阶段 7 拆分 `judge_record` 明细、判题参数化（`time_limit_ms`/`memory_limit_mb`） |
+| `ProblemController` / `ProblemService(Impl)` | 分页多条件查询 + VO 脱敏（隐藏测试用例） | ✅ 阶段 5 完成：`problem_knowledge` 关联与统计列（accepted/submit_count） |
+| `JudgeController` / `JudgeService(Impl)` / `sandbox/DockerSandboxImpl` | Docker 5 语言判题（128MB/单核/禁网/5s TLE）、输出归一化比对、自拟输入调试 `/judge/run`、AC 联动路线进度 | ✅ 阶段 5 完成：统计列增量、WA/CE/RE/TLE 进错题本（AC 标记已掌握）、problem_knowledge 知识点归因（AC/WA 记带点行为）、掌握度行为重算、路线节点按知识点优先匹配；阶段 7 拆分 `judge_record` 明细、判题参数化 |
+| `WrongBookController` / `WrongBookService(Impl)`（阶段 5 新增） | 错题本：分页筛选（类型/状态）、单题再练（权威判分+状态更新+重算）、标记已掌握、批量移除；recordWrong/markStrengthened 供判题钩子与强化训练复用 | — |
+| `StrengthenController` / `StrengthenService(Impl)`（阶段 5 新增） | 强化训练：计划（薄弱点+错题统计）、组卷（薄弱点∪错题知识点，含答案自学反馈）、整组提交（服务端权威判分→行为记录→错题本→掌握度重算→路线联动） | — |
 | `QaController` / `QaService(Impl)` | 多轮问答；Redis List `tutor:chat_history:{userId}`（保留 10 条、TTL 1h，故障降级单轮） | 阶段 6 升级 AI 导师（渐进式提示）；阶段 8 迁 `ai_chat_session`/`ai_chat_message` 表 |
 | `ReviewController` / `ReviewService(Impl)` | SSE 流式代码诊断（`/review/stream`，SseEmitter 2min） | 阶段 6 并入"代码分析"页面 |
 | `UserProfileController` / `AssessmentController`（阶段 2 新增） | 画像读写、自适应测评状态机（按语言出题/中断恢复/乐观锁防护）、简答 AI 判分降级链、能力画像生成 | 阶段 4 起作为个性化推荐与路线调整的数据源 |
-| `KnowledgeController` / `KnowledgeService(Impl)`（阶段 3 新增） | 知识树（`/knowledge/tree`，5 语言→24 主题→108 知识点）、知识点详情（依赖关系/资源/关联章节/当前用户掌握度） | 阶段 5 在详情页挂关联题目；阶段 6 渐进提示按知识点定位 |
-| `MasteryController` / `MasteryService(Impl)`（阶段 3 新增） | 掌握度总览（`/mastery/overview`，含老用户懒迁移）；测评收尾按题→知识点加权折算 upsert（覆盖语义） | 阶段 5 起行为增量重算（练习/编程结果）；阶段 7 热力图与学习报告数据源 |
+| `KnowledgeController` / `KnowledgeService(Impl)`（阶段 3 新增） | 知识树（`/knowledge/tree`，5 语言→24 主题→108 知识点）、知识点详情（依赖关系/资源/关联章节/当前用户掌握度）、`GET /knowledge/point/{id}/problems` 关联编程题（阶段 5） | 阶段 6 渐进提示按知识点定位 |
+| `MasteryController` / `MasteryService(Impl)`（阶段 3 新增） | 掌握度总览（`/mastery/overview`，含老用户懒迁移）；测评收尾按题→知识点加权折算 upsert（覆盖语义）；阶段 5 行为增量重算 `recalcByBehavior`（learning_record 精确消费、EMA 渐进、联动路线调整） | 阶段 7 热力图与学习报告数据源 |
 | `CourseController` / `CourseService(Impl)`（阶段 3 新增） | 课程列表/详情（章节 Markdown 原文内嵌，前端 marked 渲染） | 阶段 4 按掌握度推荐课程；阶段 7 学习记录联动 |
 | `common/*` | BaseResponse/ResultUtils/ErrorCode/BusinessException/GlobalExceptionHandler | 通用层保留 |
 | `config/*` | AiConfig（双模型 Bean）、DockerClientConfig、MybatisPlusConfig | 保留；`config.java` 空壳类阶段 2 顺手删除/重命名 |
@@ -59,7 +61,7 @@
 | 表 | 关键字段 | 去向 |
 |---|---|---|
 | `user` | username/password/nickname/avatar/role(student,admin) | 保留；画像拆至 `user_profile` |
-| `problem` | title/description(支持Markdown)/difficulty/tags(逗号串)/input_case/output_case | 保留；阶段 5 加统计列、阶段 7 加判题参数列 |
+| `problem` | title/description(支持Markdown)/difficulty/tags(逗号串)/input_case/output_case | ✅ 阶段 5 加统计列（accepted_count/submit_count）；阶段 7 加判题参数列 |
 | `learning_path` | user_id/name/language/target | 保留；阶段 4 加 status/progress |
 | `path_node` | path_id/node_name/node_desc/matched_tag/sequence/status/detail(AI精讲缓存) | 保留；阶段 4 加 knowledge_point_id（matched_tag 过渡） |
 | `question_submit` | language/code/status(0-AC/1-WA/2-CE/3-RE/4-TLE)/error_msg/run_time/problem_id/user_id | 阶段 7 RENAME 为 `code_submission` |

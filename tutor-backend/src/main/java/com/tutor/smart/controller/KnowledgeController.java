@@ -4,6 +4,7 @@ import com.tutor.smart.common.BaseResponse;
 import com.tutor.smart.common.ResultUtils;
 import com.tutor.smart.model.vo.CategoryNodeVO;
 import com.tutor.smart.model.vo.PointDetailVO;
+import com.tutor.smart.model.vo.ProblemVO;
 import com.tutor.smart.service.KnowledgeService;
 import com.tutor.smart.service.UserService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -43,5 +44,13 @@ public class KnowledgeController {
     public BaseResponse<PointDetailVO> getPointDetail(@PathVariable Long id, HttpServletRequest request) {
         Long userId = userService.getLoginUser(request).getId();
         return ResultUtils.success(knowledgeService.getPointDetail(id, userId));
+    }
+
+    /**
+     * 知识点关联编程题（阶段5：problem_knowledge 多对多）
+     */
+    @GetMapping("/point/{id}/problems")
+    public BaseResponse<List<ProblemVO>> getPointProblems(@PathVariable Long id) {
+        return ResultUtils.success(knowledgeService.listProblemsByPoint(id));
     }
 }
