@@ -11,6 +11,21 @@ const router = useRouter()
 const overview = ref(null)
 const loading = ref(true)
 
+// ── 题库客观题详情 dialog ──
+const bankVisible = ref(false)
+const bankQuestion = ref(null)
+const bankShowAnswer = ref(false)
+
+const openBankQuestion = (q) => {
+  bankQuestion.value = q
+  bankShowAnswer.value = false
+  bankVisible.value = true
+}
+
+const bankTypeLabel = (type) => type === 'choice' ? '单选题' : (type === 'judge' ? '判断题' : '简答题')
+const bankTypeTag = (type) => type === 'choice' ? 'primary' : (type === 'judge' ? 'warning' : 'success')
+const bankDiffTag = (d) => d === 'easy' ? 'success' : (d === 'hard' ? 'danger' : 'warning')
+
 const load = async () => {
   loading.value = true
   try {
@@ -158,7 +173,25 @@ onMounted(() => {
               </div>
               <div v-else class="detail-block">
                 <div class="detail-label">💻 推荐编程题</div>
-                <div class="problem-empty" @click="goProblemList">暂无匹配题目，可前往题库中心练习</div>
+                <div class="problem-empty" @click="goProblemList">暂无匹配编程题，可看看下方题库客观题或前往编程实践</div>
+              </div>
+
+              <!-- 匹配题库客观题 -->
+              <div v-if="wp.bankQuestions.length" class="detail-block">
+                <div class="detail-label">📝 题库客观题</div>
+                <div
+                    v-for="q in wp.bankQuestions"
+                    :key="q.questionId"
+                    class="bank-item"
+                    @click="openBankQuestion(q)"
+                >
+                  <div class="bank-main">
+                    <el-tag size="small" :type="bankTypeTag(q.type)" effect="plain">{{ bankTypeLabel(q.type) }}</el-tag>
+                    <span class="bank-stem">{{ q.stem }}</span>
+                    <el-tag size="small" :type="bankDiffTag(q.difficulty)" effect="plain">{{ q.difficulty }}</el-tag>
+                  </div>
+                  <div class="bank-meta">{{ q.themeName }} · 点击查看题目与答案</div>
+                </div>
               </div>
             </div>
           </div>
@@ -190,6 +223,32 @@ onMounted(() => {
         <el-empty description="🎉 太棒了！当前没有薄弱知识点（掌握度 < 40），保持练习即可" :image-size="90" />
       </div>
     </template>
+
+    <!-- 题库客观题详情 dialog -->
+    <el-dialog v-model="bankVisible" title="题库客观题" width="640px" :close-on-click-modal="false">
+      <template v-if="bankQuestion">
+        <div class="bank-dialog-head">
+          <el-tag size="small" :type="bankTypeTag(bankQuestion.type)">{{ bankTypeLabel(bankQuestion.type) }}</el-tag>
+          <el-tag size="small" :type="bankDiffTag(bankQuestion.difficulty)" effect="plain">{{ bankQuestion.difficulty }}</el-tag>
+          <span v-if="bankQuestion.themeName" class="bank-dialog-theme">{{ bankQuestion.themeName }}</span>
+        </div>
+        <div class="bank-dialog-stem">{{ bankQuestion.stem }}</div>
+        <div v-if="bankQuestion.options" class="bank-dialog-options">
+          <div v-for="(opt, idx) in bankQuestion.options" :key="idx" class="bank-dialog-option">
+            {{ bankQuestion.type === 'judge' ? (idx === 0 ? '✓ 正确' : '✗ 错误') : String.fromCharCode(65 + idx) + '. ' + opt }}
+          </div>
+        </div>
+        <div class="bank-dialog-actions">
+          <el-button size="small" type="primary" plain @click="bankShowAnswer = !bankShowAnswer">
+            {{ bankShowAnswer ? '隐藏答案与解析' : '查看答案与解析' }}
+          </el-button>
+        </div>
+        <el-alert v-if="bankShowAnswer" type="success" :closable="false" class="bank-dialog-answer">
+          <template #title>正确答案：{{ bankQuestion.correctAnswer }}</template>
+          <div v-if="bankQuestion.analysis" class="bank-dialog-analysis">解析：{{ bankQuestion.analysis }}</div>
+        </el-alert>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -497,5 +556,93 @@ onMounted(() => {
 
 .all-done-card {
   text-align: center;
+}
+
+.bank-item {
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: #fff;
+  cursor: pointer;
+  max-width: 560px;
+  transition: border-color 0.15s ease;
+}
+
+.bank-item:hover {
+  border-color: #3b82f6;
+}
+
+.bank-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 4px;
+}
+
+.bank-stem {
+  font-size: 13px;
+  color: #334155;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bank-meta {
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+/* ── 客观题 dialog ── */
+.bank-dialog-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.bank-dialog-theme {
+  margin-left: auto;
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.bank-dialog-stem {
+  font-size: 15px;
+  color: #0f172a;
+  line-height: 1.7;
+  margin-bottom: 14px;
+}
+
+.bank-dialog-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.bank-dialog-option {
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 10px 14px;
+  font-size: 14px;
+  color: #334155;
+}
+
+.bank-dialog-actions {
+  margin-top: 12px;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.bank-dialog-answer {
+  margin-top: 12px;
+}
+
+.bank-dialog-analysis {
+  font-size: 13px;
+  line-height: 1.8;
+  margin-top: 6px;
 }
 </style>

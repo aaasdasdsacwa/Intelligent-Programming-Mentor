@@ -34,6 +34,8 @@ public class RecommendOverviewVO {
         private List<PointResourceVO> resources = new ArrayList<>();
         private List<PointChapterVO> courseChapters = new ArrayList<>();
         private List<ProblemVO> problems = new ArrayList<>();
+        /** 题库客观题（按 knowledge_point_id 精确关联，自学模式含答案） */
+        private List<BankQuestionVO> bankQuestions = new ArrayList<>();
     }
 
     @Data
@@ -71,5 +73,19 @@ public class RecommendOverviewVO {
         /** 覆盖的薄弱知识点数 */
         private Integer matchedWeakCount;
         private String reason;
+    }
+
+    @Data
+    public static class BankQuestionVO {
+        private Long questionId;
+        /** choice/judge/short_answer */
+        private String type;
+        private String difficulty;
+        /** 题干（截断，详情见选项与答案字段） */
+        private String stem;
+        private List<String> options;
+        private String correctAnswer;
+        private String analysis;
+        private String themeName;
     }
 }

@@ -1,6 +1,7 @@
 package com.tutor.smart.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.tutor.smart.mapper.AssessmentQuestionMapper;
 import com.tutor.smart.mapper.AssessmentRecordMapper;
 import com.tutor.smart.mapper.CourseChapterMapper;
 import com.tutor.smart.mapper.CourseMapper;
@@ -8,6 +9,7 @@ import com.tutor.smart.mapper.KnowledgePointMapper;
 import com.tutor.smart.mapper.LearningResourceMapper;
 import com.tutor.smart.mapper.ProblemMapper;
 import com.tutor.smart.mapper.UserKnowledgeMasteryMapper;
+import com.tutor.smart.model.entity.AssessmentQuestion;
 import com.tutor.smart.model.entity.AssessmentRecord;
 import com.tutor.smart.model.entity.Course;
 import com.tutor.smart.model.entity.CourseChapter;
@@ -18,10 +20,12 @@ import com.tutor.smart.model.entity.UserKnowledgeMastery;
 import com.tutor.smart.model.vo.RecommendOverviewVO;
 import com.tutor.smart.service.RecommendationService;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -34,7 +38,8 @@ import java.util.stream.Collectors;
 
 /**
  * 个性化推荐服务实现类
- * 三合一推荐：薄弱知识点（mastery<40 Top5）+ 学习资源/课程章节 + 按 tag 匹配的编程题 + 推荐课程
+ * 四合一推荐：薄弱知识点（mastery<40 Top5）+ 学习资源/课程章节 + 按 tag 匹配的编程题
+ * + 按知识点精确关联的题库客观题 + 推荐课程
  */
 @Service
 @Slf4j
@@ -45,8 +50,13 @@ public class RecommendationServiceImpl implements RecommendationService {
     private static final int STRONG_THRESHOLD = 70;
     private static final int ITEM_LIMIT = 3;
 
+    private static final Map<String, Integer> DIFFICULTY_ORDER = Map.of("easy", 0, "medium", 1, "hard", 2);
+
     @Autowired
     private AssessmentRecordMapper recordMapper;
+
+    @Autowired
+    private AssessmentQuestionMapper questionMapper;
 
     @Autowired
     private UserKnowledgeMasteryMapper masteryMapper;
@@ -93,7 +103,7 @@ public class RecommendationServiceImpl implements RecommendationService {
                         weakRows.stream().map(UserKnowledgeMastery::getKnowledgePointId).toList())
                 .stream().collect(Collectors.toMap(KnowledgePoint::getId, Function.identity(), (a, b) -> a));
 
-        // 全量题目（现仅 3 道，内存匹配，阶段5 扩充后自动受益）
+        // 全量编程题（15 道，内存匹配）
         List<Problem> allProblems = problemMapper.selectList(null);
         // 全量章节+课程（课程推荐与章节关联共用）
         Map<Long, Course> courseMap = courseMapper.selectList(null).stream()
@@ -167,6 +177,29 @@ public class RecommendationServiceImpl implements RecommendationService {
                 if (wp.getProblems().size() >= ITEM_LIMIT) {
                     break;
                 }
+            }
+
+            // 题库客观题：按 knowledge_point_id 精确关联（阶段5 全部回填），easy→hard 取 3 道
+            List<AssessmentQuestion> bankQuestions = questionMapper.selectList(new QueryWrapper<AssessmentQuestion>()
+                    .eq("knowledge_point_id", point.getId()));
+            bankQuestions.sort(Comparator
+                    .comparingInt((AssessmentQuestion q) -> DIFFICULTY_ORDER.getOrDefault(q.getDifficulty(), 1))
+                    .thenComparingLong(AssessmentQuestion::getId));
+            for (AssessmentQuestion q : bankQuestions.subList(0, Math.min(ITEM_LIMIT, bankQuestions.size()))) {
+                RecommendOverviewVO.BankQuestionVO bq = new RecommendOverviewVO.BankQuestionVO();
+                bq.setQuestionId(q.getId());
+                bq.setType(q.getType());
+                bq.setDifficulty(q.getDifficulty());
+                bq.setStem(StringUtils.abbreviate(q.getStem(), 60));
+                if ("choice".equals(q.getType())) {
+                    bq.setOptions(List.of(q.getOptionA(), q.getOptionB(), q.getOptionC(), q.getOptionD()));
+                } else if ("judge".equals(q.getType())) {
+                    bq.setOptions(List.of("正确", "错误"));
+                }
+                bq.setCorrectAnswer(q.getCorrectAnswer());
+                bq.setAnalysis(q.getAnalysis());
+                bq.setThemeName(q.getThemeName());
+                wp.getBankQuestions().add(bq);
             }
             vo.getWeakPoints().add(wp);
         }
