@@ -1,7 +1,11 @@
 <script setup>
 import { ref, computed, onMounted, onActivated } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import axios from 'axios'
 import { ElMessage } from 'element-plus'
+
+const route = useRoute()
+const router = useRouter()
 
 // 客观题库中心：选择/判断/简答（assessment_question 216 题，按语言/主题/题型/难度浏览）
 const loading = ref(false)
@@ -74,7 +78,19 @@ const fetchBank = async () => {
     loading.value = false
   }
 }
-onActivated(fetchBank)
+
+// 学习路线「去练习」会带 language/theme query，题库筛选项需同步回显
+const applyRouteQuery = () => {
+  const language = route.query.language
+  const theme = route.query.theme
+  if (language) queryForm.value.language = String(language)
+  if (theme) queryForm.value.theme = String(theme)
+}
+
+onActivated(() => {
+  applyRouteQuery()
+  fetchBank()
+})
 
 // 筛选变化时回第一页并查询
 const handleQuery = () => {
@@ -83,6 +99,10 @@ const handleQuery = () => {
 }
 const handleReset = () => {
   queryForm.value = { current: 1, pageSize: 10, language: '', theme: '', type: '', difficulty: '' }
+  if (route.query.language || route.query.theme) {
+    router.replace({ path: '/workspace/practice/problems' })
+    return
+  }
   fetchBank()
 }
 const handleLanguageChange = () => {

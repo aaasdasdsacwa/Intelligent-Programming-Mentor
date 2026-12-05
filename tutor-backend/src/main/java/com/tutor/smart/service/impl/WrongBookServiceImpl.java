@@ -134,7 +134,8 @@ public class WrongBookServiceImpl extends ServiceImpl<WrongQuestionMapper, Wrong
             return;
         }
         QueryWrapper<WrongQuestion> wrapper = new QueryWrapper<>();
-        wrapper.eq("user_id", userId).eq("question_type", questionType).eq("problem_id", questionId);
+        wrapper.eq("user_id", userId).eq("question_type", questionType).eq("problem_id", questionId)
+                .last("LIMIT 1");
         WrongQuestion row = this.baseMapper.selectOne(wrapper);
         LocalDateTime now = LocalDateTime.now();
         if (row == null) {
@@ -192,7 +193,7 @@ public class WrongBookServiceImpl extends ServiceImpl<WrongQuestionMapper, Wrong
             reason = judgeResult.getReason();
         } else {
             String normalized = answer == null ? "" : answer.trim().toUpperCase(Locale.ROOT);
-            correct = normalized.equals(question.getCorrectAnswer().trim().toUpperCase(Locale.ROOT));
+            correct = normalized.equals(StringUtils.defaultString(question.getCorrectAnswer()).trim().toUpperCase(Locale.ROOT));
         }
 
         // 更新错题状态

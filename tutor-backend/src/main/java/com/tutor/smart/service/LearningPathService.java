@@ -23,7 +23,7 @@ public interface LearningPathService extends IService<LearningPath> {
     /**
      * 获取节点的简单介绍（内置 AI 懒加载数据库缓存机制）
      */
-    String getNodeDetail(Long nodeId);
+    String getNodeDetail(Long nodeId, Long userId);
     /**
      * 获取指定路径下的所有节点列表
      */
@@ -32,7 +32,7 @@ public interface LearningPathService extends IService<LearningPath> {
     /**
      * 更新某个路线节点的状态 (手动勾选完成/切换学习中)
      */
-    boolean updateNodeStatus(long nodeId, int status);
+    boolean updateNodeStatus(long nodeId, int status, Long userId);
 
     /**
      * 我的 active 路线（含节点、关联知识点与掌握度），无则返回 null

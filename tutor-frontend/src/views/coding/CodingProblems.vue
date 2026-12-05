@@ -1,5 +1,5 @@
 <script setup>
-import { ref, onMounted, watch, computed } from 'vue'
+import { ref, onMounted, onActivated, computed } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import axios from 'axios'
@@ -55,17 +55,20 @@ const fetchProblemList = async () => {
   }
 }
 
-watch(() => route.query.tag, (newTag) => {
-  if (newTag) {
-    queryForm.value.tags = newTag
-  } else {
-    queryForm.value.tags = ''
+onMounted(() => {
+  if (route.query.tag) {
+    queryForm.value.tags = String(route.query.tag)
   }
-  queryForm.value.current = 1
-  fetchProblemList()
-}, { immediate: true })
+  axios.post('/api/session/start', { sessionType: 'coding' }).catch(() => {})
+})
 
-// 重置查询条件
+onActivated(() => {
+  if (route.query.tag) {
+    queryForm.value.tags = String(route.query.tag)
+  }
+  fetchProblemList()
+})
+
 const handleReset = () => {
   queryForm.value = {
     current: 1,
@@ -95,15 +98,6 @@ const handleQuickSearchTag = (tag) => {
   queryForm.value.current = 1
   fetchProblemList()
 }
-
-onMounted(() => {
-  if (route.query.tag) {
-    queryForm.value.tags = route.query.tag
-  }
-  fetchProblemList()
-  // 学习会话埋点：进入编程做题模块
-  axios.post('/api/session/start', { sessionType: 'coding' }).catch(() => {})
-})
 </script>
 
 <template>

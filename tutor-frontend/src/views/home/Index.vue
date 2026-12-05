@@ -115,7 +115,7 @@ onActivated(fetchData)
         </div>
         <el-divider direction="vertical" class="overview-divider" />
         <div class="skills-block">
-          <div v-for="skill in summary.skills.slice(0, 4)" :key="skill.tag" class="skill-chip">
+          <div v-for="skill in (summary.skills || []).slice(0, 4)" :key="skill.tag" class="skill-chip">
             <span class="skill-name">{{ skill.name }}</span>
             <el-tag size="small" :type="skill.level === 'L3' ? 'success' : (skill.level === 'L2' ? 'primary' : 'info')">
               {{ skill.level }}

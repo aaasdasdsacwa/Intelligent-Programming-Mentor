@@ -1,7 +1,7 @@
 <script setup>
-import { ref, onMounted, computed } from 'vue'
+import { ref, onMounted, onBeforeUnmount, computed, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { User, SwitchButton, Cpu, Edit } from '@element-plus/icons-vue'
+import { User, SwitchButton, Cpu } from '@element-plus/icons-vue'
 import axios from 'axios'
 import { ElMessage } from 'element-plus'
 import AiAssistant from './AiAssistant.vue' // 引入 AI 问答组件
@@ -12,40 +12,6 @@ const currentUser = ref(null)
 
 // 动态绑定高亮：参数路由/隐藏路由通过 meta.activeMenu 正确高亮
 const activeMenu = computed(() => route.meta.activeMenu || route.path)
-
-// 修改密码弹窗相关状态
-const passwordDialogVisible = ref(false)
-const passwordLoading = ref(false)
-const passwordFormRef = ref(null)
-const passwordForm = ref({
-  oldPassword: '',
-  newPassword: '',
-  confirmPassword: ''
-})
-
-// 表单前端规则判定
-const passwordRules = {
-  oldPassword: [
-    { required: true, message: '请输入当前密码', trigger: 'blur' }
-  ],
-  newPassword: [
-    { required: true, message: '请设置新密码', trigger: 'blur' },
-    { min: 6, message: '新密码不能少于 6 位', trigger: 'blur' }
-  ],
-  confirmPassword: [
-    { required: true, message: '请再次输入新密码确认', trigger: 'blur' },
-    {
-      validator: (rule, value, callback) => {
-        if (value !== passwordForm.value.newPassword) {
-          callback(new Error('两次输入的新密码不一致！'))
-        } else {
-          callback()
-        }
-      },
-      trigger: 'blur'
-    }
-  ]
-}
 
 const fetchUser = async () => {
   try {
@@ -77,42 +43,30 @@ const handleLogout = async () => {
   }
 }
 
-// 🌟 新增：提交修改密码请求
-const handleUpdatePassword = () => {
-  if (!passwordFormRef.value) return
+// 阶段7：站内通知未读角标
+const unreadCount = ref(0)
+let unreadTimer = null
 
-  passwordFormRef.value.validate(async (valid) => {
-    if (!valid) return
-
-    passwordLoading.value = true
-    try {
-      const res = await axios.post('/api/user/update/password', {
-        oldPassword: passwordForm.value.oldPassword,
-        newPassword: passwordForm.value.newPassword
-      })
-
-      if (res.data.code === 0) {
-        ElMessage({
-          message: '🎉 密码修改成功！请使用新密码重新登录。',
-          type: 'success',
-          duration: 3000
-        })
-        passwordDialogVisible.value = false
-        // 修改密码成功后，强制退出会话并返回登录大厅
-        await handleLogout()
-      } else {
-        ElMessage.error(res.data.message || '密码修改失败')
-      }
-    } catch (err) {
-      ElMessage.error('无法连接密码服务，请确认后端 update/password 接口已编译启动')
-    } finally {
-      passwordLoading.value = false
-    }
-  })
+const fetchUnread = async () => {
+  try {
+    const res = await axios.get('/api/notification/unread/count')
+    if (res.data.code === 0) unreadCount.value = res.data.data || 0
+  } catch (err) {
+    // 角标查询失败不打扰用户
+  }
 }
+
+// 从个人中心离开时通常已经读过通知了，切页时顺手同步一次角标
+watch(() => route.path, fetchUnread)
 
 onMounted(() => {
   fetchUser()
+  fetchUnread()
+  unreadTimer = setInterval(fetchUnread, 60000)
+})
+
+onBeforeUnmount(() => {
+  if (unreadTimer) clearInterval(unreadTimer)
 })
 </script>
 
@@ -239,6 +193,11 @@ onMounted(() => {
         <el-menu-item index="/workspace/profile">
           <el-icon><User /></el-icon>
           <span>个人中心</span>
+          <el-badge
+              v-if="unreadCount > 0"
+              :value="unreadCount"
+              :max="99"
+              class="menu-badge" />
         </el-menu-item>
       </el-menu>
     </el-aside>
@@ -257,19 +216,6 @@ onMounted(() => {
             <el-icon class="user-icon"><User /></el-icon>
             <span class="nickname">{{ currentUser.nickname || currentUser.username }}</span>
           </div>
-
-          <el-divider direction="vertical" />
-
-          <!-- 🌟 新增：修改密码按钮入口 -->
-          <el-button
-              type="primary"
-              link
-              :icon="Edit"
-              class="password-link-btn"
-              @click="passwordDialogVisible = true"
-          >
-            修改密码
-          </el-button>
 
           <el-divider direction="vertical" />
 
@@ -298,57 +244,6 @@ onMounted(() => {
 
     <!-- 全局挂载：AI 编程答疑助手悬浮窗 -->
     <AiAssistant />
-
-    <!-- 🌟 新增：修改密码 el-dialog 对话表单 -->
-    <el-dialog
-        v-model="passwordDialogVisible"
-        title="🔐 修改账户登录密码"
-        width="450px"
-        destroy-on-close
-    >
-      <el-form
-          ref="passwordFormRef"
-          :model="passwordForm"
-          :rules="passwordRules"
-          label-position="top"
-      >
-        <el-form-item label="当前原密码" prop="oldPassword" required>
-          <el-input
-              v-model="passwordForm.oldPassword"
-              type="password"
-              placeholder="请输入您当前的登录密码"
-              show-password
-          />
-        </el-form-item>
-
-        <el-form-item label="设置新密码" prop="newPassword" required>
-          <el-input
-              v-model="passwordForm.newPassword"
-              type="password"
-              placeholder="请设置新的账户密码（不低于6位）"
-              show-password
-          />
-        </el-form-item>
-
-        <el-form-item label="再次输入新密码" prop="confirmPassword" required>
-          <el-input
-              v-model="passwordForm.confirmPassword"
-              type="password"
-              placeholder="请再次输入新密码以进行确认"
-              show-password
-          />
-        </el-form-item>
-      </el-form>
-
-      <template #footer>
-        <span class="dialog-footer">
-          <el-button @click="passwordDialogVisible = false">取消</el-button>
-          <el-button type="primary" :loading="passwordLoading" @click="handleUpdatePassword">
-            确认修改
-          </el-button>
-        </span>
-      </template>
-    </el-dialog>
   </el-container>
 </template>
 
@@ -394,6 +289,12 @@ onMounted(() => {
   padding-top: 10px;
   flex: 1;
   overflow-y: auto;
+}
+
+/* 未读角标：菜单项内靠右贴边，避免把文字挤开 */
+.menu-badge {
+  margin-left: auto;
+  margin-right: 6px;
 }
 
 :deep(.el-menu-item.is-active) {
@@ -447,16 +348,6 @@ onMounted(() => {
 
 .logout-link-btn {
   font-size: 13.5px;
-}
-
-/* 修改密码按钮微调 */
-.password-link-btn {
-  font-size: 13.5px;
-  color: #3b82f6;
-}
-
-.password-link-btn:hover {
-  color: #1d4ed8;
 }
 
 .layout-content-viewer {

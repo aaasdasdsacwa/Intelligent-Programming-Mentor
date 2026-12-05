@@ -72,7 +72,7 @@ public class LearningPathServiceImpl extends ServiceImpl<LearningPathMapper, Lea
     private UserKnowledgeMasteryMapper masteryMapper;
 
     @Override
-    public String getNodeDetail(Long nodeId) {
+    public String getNodeDetail(Long nodeId, Long userId) {
         if (nodeId == null || nodeId <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
@@ -81,6 +81,7 @@ public class LearningPathServiceImpl extends ServiceImpl<LearningPathMapper, Lea
         if (node == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "路线节点不存在");
         }
+        requireOwnedPath(node, userId);
 
         // 2. 🌟 懒加载核心：如果数据库里该字段不为空，说明已经生成并保存过，直接秒级返回缓存，不再扣除大模型额度
         if (StringUtils.isNotBlank(node.getDetail())) {
@@ -408,7 +409,7 @@ public class LearningPathServiceImpl extends ServiceImpl<LearningPathMapper, Lea
     }
 
     @Override
-    public boolean updateNodeStatus(long nodeId, int status) {
+    public boolean updateNodeStatus(long nodeId, int status, Long userId) {
         if (nodeId <= 0 || (status < 0 || status > 2)) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
@@ -416,6 +417,7 @@ public class LearningPathServiceImpl extends ServiceImpl<LearningPathMapper, Lea
         if (node == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "路线节点不存在");
         }
+        requireOwnedPath(node, userId);
         // 置 2 时顺序校验：同路径更小 sequence 的节点必须全部已完成
         if (status == 2) {
             List<PathNode> siblings = pathNodeMapper.selectList(new QueryWrapper<PathNode>()
@@ -514,6 +516,17 @@ public class LearningPathServiceImpl extends ServiceImpl<LearningPathMapper, Lea
             avo.setCreateTime(r.getCreateTime());
             return avo;
         }).toList();
+    }
+
+    private LearningPath requireOwnedPath(PathNode node, Long userId) {
+        LearningPath path = this.getById(node.getPathId());
+        if (path == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "学习路线不存在");
+        }
+        if (userId == null || !userId.equals(path.getUserId())) {
+            throw new BusinessException(ErrorCode.NO_AUTH_ERROR, "无权操作该路线节点");
+        }
+        return path;
     }
 
     private static String levelOf(Integer mastery) {

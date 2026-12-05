@@ -252,7 +252,7 @@ public class KnowledgeServiceImpl extends ServiceImpl<KnowledgePointMapper, Know
         // 当前用户掌握度（未测评则为 null）
         if (userId != null) {
             UserKnowledgeMastery mastery = masteryMapper.selectOne(new QueryWrapper<UserKnowledgeMastery>()
-                    .eq("user_id", userId).eq("knowledge_point_id", pointId));
+                    .eq("user_id", userId).eq("knowledge_point_id", pointId).last("LIMIT 1"));
             if (mastery != null) {
                 PointDetailVO.MasteryBriefVO mv = new PointDetailVO.MasteryBriefVO();
                 mv.setMasteryLevel(mastery.getMasteryLevel());

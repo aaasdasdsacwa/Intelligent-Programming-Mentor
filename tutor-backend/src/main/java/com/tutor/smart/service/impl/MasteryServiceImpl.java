@@ -386,7 +386,7 @@ public class MasteryServiceImpl extends ServiceImpl<UserKnowledgeMasteryMapper, 
      */
     private void upsert(Long userId, Long pointId, int mastery, int correct, int wrong, LocalDateTime now) {
         QueryWrapper<UserKnowledgeMastery> wrapper = new QueryWrapper<>();
-        wrapper.eq("user_id", userId).eq("knowledge_point_id", pointId);
+        wrapper.eq("user_id", userId).eq("knowledge_point_id", pointId).last("LIMIT 1");
         UserKnowledgeMastery row = baseMapper.selectOne(wrapper);
         if (row == null) {
             UserKnowledgeMastery m = new UserKnowledgeMastery();

@@ -58,7 +58,7 @@ public class ProblemController {
      * 根据ID获取题目完整详情
      */
     @GetMapping("/get")
-    public BaseResponse<Problem> getProblemById(@RequestParam long id) {
+    public BaseResponse<Problem> getProblemById(@RequestParam("id") long id) {
         if (id <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "非法请求ID");
         }

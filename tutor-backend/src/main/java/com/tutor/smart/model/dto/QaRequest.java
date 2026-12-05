@@ -16,4 +16,9 @@ public class QaRequest implements Serializable {
      * 提问内容
      */
     private String question;
+
+    /**
+     * 会话 id（阶段6）：为空则新开一轮会话，否则在该会话内续接上下文
+     */
+    private Long sessionId;
 }

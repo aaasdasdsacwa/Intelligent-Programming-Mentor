@@ -5,6 +5,7 @@
 > 进度：阶段 2（能力评估与画像）5 张表 ✅ 已建（2026-09-18，`db/phase2_tables.sql`，含 216 道种子题：Java 72 + Python/C++/Go/JavaScript 各 36）。
 > 进度：阶段 3（知识体系与掌握度）7 张表 ✅ 已建（2026-09-18，`db/phase3_tables.sql`，含 30 分类 + 108 知识点 + 96 依赖关系 + 5 课 20 章 22 资源种子，并回填 assessment_question.knowledge_point_id）。
 > 进度：阶段 4（动态学习路径）3 张表 ✅ 已建 + 2 张加列 ✅（2026-09-19，`db/phase4_tables.sql`，无种子数据，行为/会话/调整记录均为运行时产生）。
+> 进度：阶段 6（AI 学习助手）3 张表 ✅ 已建（2026-09-19，`db/phase6_tables.sql`，无种子数据，会话/消息/分析报告均为运行时产生）。
 
 ## 1. 设计约定
 
@@ -261,7 +262,7 @@
 | knowledge_point_id | BIGINT | 知识点 |
 | + 公共列 | | UNIQUE `uk_problem_point`(problem_id, knowledge_point_id) |
 
-> 种子数据：15 道编程题按 tags 就近映射 ~33 行（P7 学生类创建、P13 爬楼梯因知识树无 Java-OOP/DP 主题不硬凑，留空）。用途：判题行为知识点归因、路线节点按知识点匹配、知识点详情页挂题。
+> 种子数据：45 道编程题按 tags / problem_knowledge 映射知识点（P7 学生类创建、P13 爬楼梯已补挂基础语法点）。用途：判题行为知识点归因、路线节点按知识点匹配、知识点详情页挂题、路线「去练习」按 matchedTag 筛选。
 
 **wrong_question** — 错题本（阶段 5）✅（2026-09-19 已落库）
 
@@ -278,9 +279,15 @@
 
 > 沉淀链路（已实现）：判题 WA/CE/RE/TLE → 记 code 错（次数+1、置 0），AC → 置 1 已掌握；强化训练答错 → 记 objective 错，答对 → 置 2 已加强；错题再练单题更新状态并触发掌握度重算。
 
-### 3.8 【编程】2 张（阶段 7）
+### 3.8 【编程】2 张（阶段 7）✅（2026-09-19 已落库）
 
 **code_submission** — 即现有 `question_submit` 更名，列不变（language/code/status/error_msg/run_time/problem_id/user_id），保留为提交汇总快照。
+更名通过 `RENAME TABLE` 完成，数据 100% 保留（落库时 9 条历史提交全部带过来）；脚本按"源表在且目标表不在"判定，可重复执行；回滚只需反向 RENAME。
+后端同步更名 `QuestionSubmit`→`CodeSubmission`、`QuestionSubmitMapper`→`CodeSubmissionMapper`。
+
+**problem（现有，加列）** ✅：阶段 7 加 `time_limit_ms INT DEFAULT 5000`、`memory_limit_mb INT DEFAULT 128`。
+判题时随 `ExecuteCodeRequest` 下发到沙箱，`DockerSandboxImpl` 不再硬编码 5s/128MB；
+内存有 64MB 下限保护——低于此值 C++/Go 的编译器会被 OOM Kill，判题结果会误报成 RE。
 
 **judge_record** — 判题明细（逐测试点）
 
@@ -288,14 +295,20 @@
 |---|---|---|
 | id | BIGINT | 主键 |
 | submission_id | BIGINT | 关联 code_submission |
-| testcase_no | INT | 测试点序号 |
+| testcase_no | INT | 测试点序号，从 1 开始 |
+| testcase_total | INT | 本次判题的测试点总数（设计稿外追加，阶段 8 多测试点留位） |
 | input | TEXT | 该测试点输入 |
 | expected | TEXT | 期望输出 |
 | actual | TEXT | 实际输出 |
 | status | INT | 该点评测状态（同提交状态枚举） |
+| error_msg | TEXT | 该点报错信息（设计稿外追加，CE/RE 的现场就在这里） |
 | time_ms | BIGINT | 该点耗时 |
 | memory_kb | BIGINT | 该点内存 |
 | + 公共列 | | KEY `idx_submission_id` |
+
+> 现状说明：题库目前每题只有一组 `input_case`/`output_case`，因此判题固定写入 1 条明细。
+> 表结构已按多测试点设计，阶段 8 扩题库时把 `JudgeServiceImpl` 里那处写入改成循环即可。
+> 阶段 7 之前的历史提交没有明细行，前端查不到时静默留空，不视为错误。
 
 ### 3.9 【学习路径】3 张（阶段 4）
 
@@ -320,40 +333,56 @@
 
 ### 3.10 【AI】3 张（阶段 6）
 
-**ai_chat_session** — AI 会话（替代 Redis `tutor:chat_history:{userId}` 的落库方案）
+**ai_chat_session** — AI 会话（替代 Redis `tutor:chat_history:{userId}` 的落库方案）✅（2026-09-19 已落库）
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | id | BIGINT | 主键 |
 | user_id | BIGINT | 用户 |
 | session_type | VARCHAR(20) | general 通用问答 / tutor 导师模式 / code_review 代码诊断 |
+| tutor_mode | VARCHAR(20) NULL | 导师子模式 guide 引导 / explain 讲解 / challenge 挑战 / hint 渐进式提示（阶段 6 追加） |
 | title | VARCHAR(100) | 会话标题（取首条提问摘要） |
-| + 公共列 | | KEY `idx_user_id` |
+| problem_id | BIGINT NULL | 关联编程题（渐进式提示会话，阶段 6 追加） |
+| knowledge_point_id | BIGINT NULL | 关联知识点（阶段 6 追加） |
+| last_active_time | DATETIME | 最近活跃时间，会话列表排序用（阶段 6 追加） |
+| + 公共列 | | KEY `idx_user_id`、`idx_user_type`(user_id, session_type, is_deleted)、`idx_user_problem`(user_id, problem_id) |
 
-**ai_chat_message** — 会话消息
+> 修订说明：原设计仅 4 列。阶段 6 的导师三模式需要会话级的教学策略记忆，渐进式提示需要按 (用户, 题目) 隔离层级，
+> 故补 `tutor_mode`/`problem_id`/`knowledge_point_id`；`last_active_time` 用于会话列表排序（`update_time` 会被任何写操作带动，语义不准）。
+> 列名用 `tutor_mode` 而非 `mode`，避开 MySQL 关键字歧义（MyBatis-Plus 生成的 SQL 不加反引号）。
+
+**ai_chat_message** — 会话消息 ✅（2026-09-19 已落库）
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | id | BIGINT | 主键 |
 | session_id | BIGINT | 所属会话 |
 | role | VARCHAR(20) | user / assistant |
-| content | TEXT | 消息内容 |
+| content | MEDIUMTEXT | 消息内容（Markdown） |
 | token_usage | INT NULL | 消耗 token（用于统计） |
-| + 公共列 | | KEY `idx_session_id` |
+| hint_level | TINYINT NULL | 渐进式提示层级 1 方向 / 2 思路 / 3 关键实现（普通对话为 NULL，阶段 6 追加） |
+| + 公共列 | | KEY `idx_session_id`、`idx_session_time`(session_id, is_deleted, id) |
 
-**ai_analysis_record** — AI 分析产出沉淀（代码诊断等）
+> 修订说明：`hint_level` 既是提示层级的持久化载体，也是"该生在这题上已用几级提示"的唯一计数依据
+> （`countHints` 按非空条数推进层级），前端无法跳级索要答案。
+
+**ai_analysis_record** — AI 分析产出沉淀（代码诊断等）✅（2026-09-19 已落库）
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | id | BIGINT | 主键 |
 | user_id | BIGINT | 用户 |
-| target_type | VARCHAR(20) | submission / problem |
-| target_id | BIGINT | 目标 ID |
-| analysis_content | TEXT | 分析内容 |
+| target_type | VARCHAR(20) | submission 提交记录 / problem 题目（现场诊断） / report 学习报告（阶段 7 追加） |
+| target_id | BIGINT | 目标 ID（按 target_type 指向 code_submission.id、problem.id；report 时复用为 user_id） |
+| problem_id | BIGINT NULL | 冗余题目 id，分析历史列表直接显示题名（阶段 6 追加）；report 类型无对应题目，留空 |
+| analysis_content | MEDIUMTEXT | 分析内容（Markdown 报告全文） |
 | model | VARCHAR(50) | 使用的模型 |
-| + 公共列 | | KEY `idx_user_id` |
+| + 公共列 | | KEY `idx_user_id`、`idx_user_target`(user_id, target_type, target_id) |
 
-### 3.11 【系统】2 张（阶段 7）
+> 阶段 7 起学习报告的 AI 总结也存在这张表（`target_type='report'`）。
+> 代码分析页的历史列表因此加了 `ne("target_type", "report")` 过滤——否则报告存档会混进代码诊断历史里，且因为没有 problem_id 而显示成无题名的空条目。
+
+### 3.11 【系统】2 张（阶段 7）✅（2026-09-19 已落库）
 
 **user_favorite** — 收藏（题目/课程/资源/知识点）
 
@@ -363,7 +392,12 @@
 | user_id | BIGINT | 用户 |
 | target_type | VARCHAR(20) | problem / course / resource / knowledge_point |
 | target_id | BIGINT | 目标 ID |
-| + 公共列 | | UNIQUE `uk_favorite`(user_id, target_type, target_id) |
+| remark | VARCHAR(255) NULL | 收藏备注（设计稿外追加） |
+| + 公共列 | | UNIQUE `uk_favorite`(user_id, target_type, target_id)、KEY `idx_user_id` |
+
+> ⚠️ 唯一键与逻辑删除冲突：实体 `UserFavorite` **刻意不加 `@TableLogic`**。
+> 若取消收藏走逻辑删除，软删行仍占着唯一键，用户再次收藏同一目标会撞 Duplicate entry。
+> 收藏是可反复开关的轻量数据，取消即物理删除才是正确语义；`is_deleted` 列仅为与其它表结构保持一致而保留。
 
 **notification** — 站内通知
 
@@ -372,10 +406,14 @@
 | id | BIGINT | 主键 |
 | user_id | BIGINT | 接收用户 |
 | type | VARCHAR(20) | system / learning / achievement |
-| title | VARCHAR(100) | 标题 |
+| title | VARCHAR(100) | 标题（入库前按 100 截断） |
 | content | TEXT | 内容 |
+| link | VARCHAR(255) NULL | 点击跳转的前端路由（设计稿外追加，没有它通知就只能看不能用） |
 | is_read | TINYINT | 0 未读 / 1 已读 |
-| + 公共列 | | KEY `idx_user_read`(user_id, is_read) |
+| + 公共列 | | KEY `idx_user_read`(user_id, is_read, is_deleted) |
+
+> 通知生产者接在判题收尾：首次通过某题发 achievement（链接回题目），AC 推进路线节点发 learning（链接回路线图）。
+> 两处都在 try/catch 内，推送失败不影响判题结果返回。
 
 ## 4. 各阶段建表清单汇总
 
@@ -385,8 +423,8 @@
 | 3 知识体系与掌握度 ✅ | knowledge_category、knowledge_point（+tag）、knowledge_relation、course、course_chapter、learning_resource、user_knowledge_mastery（7，已落盘 phase3_tables.sql） | — |
 | 4 动态学习路径 ✅ | learning_record、study_session、path_adjustment_record（3，已落盘 phase4_tables.sql） | ALTER learning_path(+status,+progress)、ALTER path_node(+knowledge_point_id) ✅ |
 | 5 智能练习 ✅ | problem_knowledge、wrong_question（2，已落盘 phase5_tables.sql） | ALTER problem(+accepted_count,+submit_count) ✅ |
-| 6 AI 助手升级 | ai_chat_session、ai_chat_message、ai_analysis_record（3） | — |
-| 7 学习分析与个人中心 | judge_record、user_favorite、notification（3） | RENAME question_submit→code_submission、ALTER problem(+time_limit_ms,+memory_limit_mb) |
+| 6 AI 助手升级 ✅ | ai_chat_session、ai_chat_message、ai_analysis_record（3，已落盘 phase6_tables.sql） | — |
+| 7 学习分析与个人中心 ✅ | judge_record、user_favorite、notification（3，已落盘 phase7_tables.sql） | RENAME question_submit→code_submission ✅、ALTER problem(+time_limit_ms,+memory_limit_mb) ✅ |
 | 8 后台管理 | 无（管理端复用现有表）；可选 operator_log 待定 | — |
 
 > 依赖顺序提示：`knowledge_point` 是阶段 4/5/6/7 多方依赖，阶段 3 建表时字段一次到位；`mastery_level` 的初始值由阶段 2 测评结果写入、阶段 3 起随行为持续重算。
@@ -405,5 +443,8 @@
 | `db/phase3_tables.sql` | 7 建表 + 分类种子 30 + 知识点种子 108（tag 对齐题库）+ 依赖关系 96 + 课程 5/章节 20（Markdown 讲义，5 语言各 4 章）/资源 22 + 回填 assessment_question.knowledge_point_id（按 tag JOIN，幂等） | 2026-09-18 ✅ |
 | `db/phase4_tables.sql` | 3 建表（learning_record/study_session/path_adjustment_record）+ 2 幂等 ALTER（learning_path +status/+progress、path_node +knowledge_point_id，DEFAULT 自动回填老数据） | 2026-09-19 ✅ |
 | `db/phase5_tables.sql` | 2 建表（problem_knowledge/wrong_question）+ 1 幂等 ALTER（problem +accepted_count/+submit_count）+ problem_knowledge 种子 33 行 + question_submit 统计回填 | 2026-09-19 ✅ |
+| `db/phase6_tables.sql` | 3 建表（ai_chat_session/ai_chat_message/ai_analysis_record），无种子数据；上线后 Redis `tutor:chat_history:{userId}` 不再写入，旧键到期自动消失，无需迁移 | 2026-09-19 ✅ |
+| `db/phase7_tables.sql` | 1 更名（question_submit→code_submission，幂等判定 + 新装环境直接建表）+ 3 建表（judge_record/user_favorite/notification）+ 2 幂等 ALTER（problem +time_limit_ms/+memory_limit_mb），无种子数据 | 2026-09-19 ✅ |
+| `db/expand_coding_problems.sql` | 已有 15 题 tags 对齐路线 matchedTag + 新增 30 道编程题（16-45，五语言）+ problem_knowledge 40 行，题库合计 45 道 | 2026-09-19 ✅ |
 
 > 阶段 5 行为重算约定：learning_record.content 前缀作为对错解析键——practice「答对：/答错：」、code「AC：计对 / WA：/CE：/RE：/TLE：计错」；新增记录类型必须遵守该约定。重算为精确消费模式（调用方传入本次行为记录 id，同一记录只算一次），EMA 渐进调整后联动路线 mastery_change 调整。

@@ -18,6 +18,7 @@ import com.tutor.smart.service.MasteryService;
 import com.tutor.smart.service.StrengthenService;
 import com.tutor.smart.service.WrongBookService;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -172,7 +173,7 @@ public class StrengthenServiceImpl implements StrengthenService {
                 correct = judgeResult.getScore() != null && judgeResult.getScore() >= SHORT_ANSWER_PASS_SCORE;
             } else {
                 String normalized = answer == null ? "" : answer.trim().toUpperCase(Locale.ROOT);
-                correct = normalized.equals(q.getCorrectAnswer().trim().toUpperCase(Locale.ROOT));
+                correct = normalized.equals(StringUtils.defaultString(q.getCorrectAnswer()).trim().toUpperCase(Locale.ROOT));
             }
             if (correct) {
                 correctCount++;

@@ -41,10 +41,10 @@ public class WrongBookController {
      */
     @GetMapping("/page")
     public BaseResponse<Page<WrongQuestionVO>> page(
-            @RequestParam(required = false) String questionType,
-            @RequestParam(required = false) Integer status,
-            @RequestParam(defaultValue = "1") long current,
-            @RequestParam(defaultValue = "10") long pageSize,
+            @RequestParam(value = "questionType", required = false) String questionType,
+            @RequestParam(value = "status", required = false) Integer status,
+            @RequestParam(value = "current", defaultValue = "1") long current,
+            @RequestParam(value = "pageSize", defaultValue = "10") long pageSize,
             HttpServletRequest request) {
         Long userId = userService.getLoginUser(request).getId();
         return ResultUtils.success(wrongBookService.page(userId, questionType, status, current, pageSize));
@@ -54,7 +54,7 @@ public class WrongBookController {
      * 再练取题（仅客观题）：完整题干与选项，不含答案
      */
     @GetMapping("/retry-question")
-    public BaseResponse<WrongRetryQuestionVO> getRetryQuestion(@RequestParam Long id, HttpServletRequest request) {
+    public BaseResponse<WrongRetryQuestionVO> getRetryQuestion(@RequestParam("id") Long id, HttpServletRequest request) {
         if (id == null || id <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }

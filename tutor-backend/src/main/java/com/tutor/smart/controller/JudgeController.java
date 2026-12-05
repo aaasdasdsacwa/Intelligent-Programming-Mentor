@@ -5,6 +5,7 @@ import com.tutor.smart.common.BusinessException;
 import com.tutor.smart.common.ErrorCode;
 import com.tutor.smart.common.ResultUtils;
 import com.tutor.smart.model.dto.SubmitRequest;
+import com.tutor.smart.model.vo.JudgeRecordVO;
 import com.tutor.smart.model.vo.SubmitVO;
 import com.tutor.smart.sandbox.DockerSandboxImpl;
 import com.tutor.smart.sandbox.model.ExecuteCodeRequest;
@@ -14,12 +15,16 @@ import jakarta.servlet.http.HttpServletRequest;
 import lombok.Data;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.tutor.smart.model.dto.SubmitQueryRequest;
+
+import java.util.List;
 /**
  * 核心判题服务控制器
  */
@@ -77,6 +82,14 @@ public class JudgeController {
         Page<SubmitVO> submitPage = judgeService.listSubmitByPage(queryRequest, request);
         return ResultUtils.success(submitPage);
     }
+    /**
+     * 🌟 阶段7：查看某次提交的逐测试点判题明细
+     */
+    @GetMapping("/detail/{submissionId}")
+    public BaseResponse<List<JudgeRecordVO>> judgeDetail(@PathVariable Long submissionId, HttpServletRequest request) {
+        return ResultUtils.success(judgeService.listJudgeDetail(submissionId, request));
+    }
+
     /**
      * 🌟 辅助内部类：用于无缝对接前端传来的 JSON DTO 结构
      */

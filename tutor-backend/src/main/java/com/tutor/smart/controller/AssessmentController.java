@@ -48,7 +48,7 @@ public class AssessmentController {
      * 获取下一题
      */
     @GetMapping("/next")
-    public BaseResponse<AssessmentQuestionVO> next(@RequestParam Long recordId, HttpServletRequest request) {
+    public BaseResponse<AssessmentQuestionVO> next(@RequestParam("recordId") Long recordId, HttpServletRequest request) {
         if (recordId == null) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
@@ -74,7 +74,7 @@ public class AssessmentController {
      * 查询测评结果（recordId 传 "latest" 取最近一次已完成记录）
      */
     @GetMapping("/result")
-    public BaseResponse<AssessmentResultVO> result(@RequestParam(required = false) String recordId, HttpServletRequest request) {
+    public BaseResponse<AssessmentResultVO> result(@RequestParam(value = "recordId", required = false) String recordId, HttpServletRequest request) {
         Long userId = userService.getLoginUser(request).getId();
         Long rid = null;
         if (StringUtils.isNotBlank(recordId) && !"latest".equals(recordId)) {

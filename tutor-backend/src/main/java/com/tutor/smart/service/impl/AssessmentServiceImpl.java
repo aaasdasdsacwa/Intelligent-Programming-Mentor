@@ -408,11 +408,12 @@ public class AssessmentServiceImpl extends ServiceImpl<AssessmentRecordMapper, A
         String answer = rawAnswer == null ? "" : rawAnswer.trim();
         if ("short_answer".equals(question.getType())) {
             AiJudgeService.JudgeResult judgeResult = aiJudgeService.judgeShortAnswer(question, answer);
-            int score = judgeResult.getScore();
+            int score = judgeResult.getScore() == null ? 0 : judgeResult.getScore();
             return new GradedResult(score >= 60, score, judgeResult.getReason());
         }
         String normalized = answer.toUpperCase(Locale.ROOT);
-        boolean correct = normalized.equals(question.getCorrectAnswer().trim().toUpperCase(Locale.ROOT));
+        String expected = StringUtils.defaultString(question.getCorrectAnswer()).trim().toUpperCase(Locale.ROOT);
+        boolean correct = normalized.equals(expected);
         return new GradedResult(correct, correct ? 100 : 0, null);
     }
 

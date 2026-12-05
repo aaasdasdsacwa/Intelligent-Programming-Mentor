@@ -53,7 +53,9 @@ Java Spring Boot Vue 3 Vite Docker
 1. 🛡️ 工业级多语言安全判题沙箱 (Docker-Sandbox)
 
 - 容器化物理安全隔离：基于 Docker-Java SDK 独立拉起微型 Linux 容器 [3.1.2]。通过配置 HostConfig
-  强制硬限制最大内存（128MB）、单核 CPU，并完全封禁网络通信，防止外部网络攻击及挖矿、死循环脚本对宿主机的破坏。
+  强制硬限制最大内存、单核 CPU，并完全封禁网络通信，防止外部网络攻击及挖矿、死循环脚本对宿主机的破坏。
+  第七阶段起时间与内存限制按题目下发（problem.time_limit_ms / memory_limit_mb，默认 5000ms / 128MB），
+  沙箱侧保留 64MB 内存下限——再低会让 C++/Go 的编译器被 OOM Kill，把编译问题误报成运行时异常。
 - WSL2 POSIX 路径映射适配：针对 Windows + WSL2 本地开发环境下的挂载阻碍，自主编写了物理路径转换机制，自动将带有盘符和反斜杠的
   Windows 临时路径（如 D:\temp）重构清洗为符合 Linux 规范的绝对路径（如 /d/temp）并传入 Docker 绑定 [1]。
 - 流阻塞超时（TLE）底层突破：针对传统 OJ 利用 withStdIn() 在宿主机与容器套接字传输数据时发生的 TLE（运行超时）挂起 Bug：
@@ -155,8 +157,8 @@ Engine，在右侧黑色 JSON 配置中将 registry-mirrors 修改为国内目�
 3. 数据库初始化
 
 - 在您的 MySQL 中创建名为 smart_tutor 的数据库。
-- 依次执行项目后端 db/init_db.sql 中的 SQL 建表及数据初始化脚本，会自动为您注入 5 种语言相关的 15 道多语言经典测试题，并为
-  path_node 完成 detail 缓存列的建立。
+- 依次执行项目后端 db/init_db.sql 中的 SQL 建表及数据初始化脚本，会自动为您注入基础测试题，并为
+  path_node 完成 detail 缓存列的建立。后续阶段脚本（db/phase2_tables.sql 起）以及 db/expand_coding_problems.sql 会把编程题扩充到 45 道并挂上知识点。
 
 4. 启动后端项目
 

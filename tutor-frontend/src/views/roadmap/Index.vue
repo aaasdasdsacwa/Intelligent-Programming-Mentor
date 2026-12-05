@@ -57,7 +57,7 @@ const refreshPath = async () => {
       }
     }
   } catch (err) {
-    logError('未检索到学习路线，请先完成能力测评。')
+    // 无路线时页面走缺省态，不打断用户
   }
 }
 
@@ -142,9 +142,56 @@ const handleShowDetail = async (node) => {
   }
 }
 
-// 去练习：跳推荐练习页（按掌握度推荐薄弱知识点/资源/题目）
-const goPractice = () => {
-  router.push('/workspace/practice/recommend')
+// 画像语言 → 题库 language 字段（题库存 java/python/cpp，路线存 Java/Python/C++）
+const BANK_LANGUAGE = {
+  Java: 'java', java: 'java',
+  Python: 'python', python: 'python',
+  'C++': 'cpp', CPlusPlus: 'cpp', cpp: 'cpp',
+  Go: 'go', go: 'go',
+  JavaScript: 'javascript', javascript: 'javascript'
+}
+
+// 知识点 tag 前缀 → 题库主题展示名（与 theme_name 一致，便于题库筛选项回显）
+const BANK_THEME_NAME = {
+  'java-basics': 'Java基础',
+  collection: '集合',
+  exception: '异常',
+  io: 'IO',
+  concurrency: '并发',
+  jvm: 'JVM',
+  mysql: 'MySQL',
+  spring: 'Spring',
+  'python-basics': '基础语法',
+  'python-container': '内置类型与容器',
+  'python-function': '函数与模块',
+  'python-oop': '面向对象与异常',
+  'cpp-basics': '基础语法',
+  'cpp-memory': '指针与内存',
+  'cpp-stl': 'STL',
+  'cpp-oop': '类与继承',
+  'go-basics': '基础语法',
+  'go-container': '切片与Map',
+  'go-interface': '接口与错误处理',
+  'go-concurrency': 'Goroutine并发',
+  'js-basics': '基础语法',
+  'js-function': '函数与作用域',
+  'js-prototype': '原型与对象',
+  'js-async': '异步与ES6'
+}
+
+// 去练习：跳转题库中心，按路线语言 + 当前阶段知识点主题筛选客观题
+const goPractice = (node) => {
+  const query = {}
+  const langRaw = activePath.value?.language
+  const lang = BANK_LANGUAGE[langRaw] || (langRaw ? String(langRaw).toLowerCase() : '')
+  if (lang) query.language = lang
+  const tag = node?.point?.tag
+  if (tag) {
+    const prefix = tag.includes(':') ? tag.slice(0, tag.lastIndexOf(':')) : tag
+    const themeName = BANK_THEME_NAME[prefix]
+    if (themeName) query.theme = themeName
+  }
+  router.push({ path: '/workspace/practice/problems', query })
 }
 
 // 跳知识点详情
@@ -171,11 +218,6 @@ const masteryChipClass = (mastery) => {
 const reasonTypeText = (type) => ({ mastery_change: '掌握度变化', manual: '手动操作', user_feedback: '用户反馈', ai_suggest: 'AI 建议' }[type] || type)
 const triggerByText = (by) => ({ system: '系统', user: '用户', ai: 'AI', admin: '管理员' }[by] || by)
 const formatTime = (t) => t ? String(t).replace('T', ' ').slice(0, 16) : '—'
-
-// 辅助打印日志方法
-const logError = (msg) => {
-  console.log(`[Roadmap Debug] ${msg}`)
-}
 
 onMounted(() => {
   // 💡 优先从本地缓存读取路线，避免切换 Tab/刷新导致的白屏现象
@@ -336,7 +378,6 @@ onActivated(fetchUser)
                       简单介绍
                     </el-button>
                     <el-button
-                        v-if="node.matchedTag"
                         size="small"
                         type="success"
                         plain

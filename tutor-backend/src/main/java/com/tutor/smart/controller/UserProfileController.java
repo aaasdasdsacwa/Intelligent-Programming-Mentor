@@ -5,7 +5,12 @@ import com.tutor.smart.common.BusinessException;
 import com.tutor.smart.common.ErrorCode;
 import com.tutor.smart.common.ResultUtils;
 import com.tutor.smart.model.dto.UserProfileSaveRequest;
+import com.tutor.smart.model.vo.ProfileCenterVO;
 import com.tutor.smart.model.vo.UserProfileVO;
+import com.tutor.smart.model.vo.UserVO;
+import com.tutor.smart.service.FavoriteService;
+import com.tutor.smart.service.NotificationService;
+import com.tutor.smart.service.ReportService;
 import com.tutor.smart.service.UserProfileService;
 import com.tutor.smart.service.UserService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -29,6 +34,15 @@ public class UserProfileController {
     @Autowired
     private UserService userService;
 
+    @Autowired
+    private ReportService reportService;
+
+    @Autowired
+    private FavoriteService favoriteService;
+
+    @Autowired
+    private NotificationService notificationService;
+
     /**
      * 保存/更新学习画像
      */
@@ -50,5 +64,22 @@ public class UserProfileController {
         Long userId = userService.getLoginUser(request).getId();
         UserProfileVO profileVO = userProfileService.getProfileVO(userId);
         return ResultUtils.success(profileVO);
+    }
+
+    /**
+     * 个人中心聚合数据（阶段7）
+     */
+    @GetMapping("/center")
+    public BaseResponse<ProfileCenterVO> center(HttpServletRequest request) {
+        UserVO loginUser = userService.getLoginUser(request);
+        Long userId = loginUser.getId();
+
+        ProfileCenterVO centerVO = new ProfileCenterVO();
+        centerVO.setUser(loginUser);
+        centerVO.setProfile(userProfileService.getProfileVO(userId));
+        centerVO.setStats(reportService.getReport(userId).getStats());
+        centerVO.setFavoriteCount(favoriteService.count(userId));
+        centerVO.setUnreadNotificationCount(notificationService.countUnread(userId));
+        return ResultUtils.success(centerVO);
     }
 }

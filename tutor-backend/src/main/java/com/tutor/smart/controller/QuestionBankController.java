@@ -26,12 +26,12 @@ public class QuestionBankController {
      */
     @GetMapping("/page")
     public BaseResponse<Page<BankQuestionVO>> page(
-            @RequestParam(required = false) String language,
-            @RequestParam(required = false) String theme,
-            @RequestParam(required = false) String type,
-            @RequestParam(required = false) String difficulty,
-            @RequestParam(defaultValue = "1") long current,
-            @RequestParam(defaultValue = "10") long pageSize) {
+            @RequestParam(value = "language", required = false) String language,
+            @RequestParam(value = "theme", required = false) String theme,
+            @RequestParam(value = "type", required = false) String type,
+            @RequestParam(value = "difficulty", required = false) String difficulty,
+            @RequestParam(value = "current", defaultValue = "1") long current,
+            @RequestParam(value = "pageSize", defaultValue = "10") long pageSize) {
         return ResultUtils.success(questionBankService.page(language, theme, type, difficulty, current, pageSize));
     }
 }

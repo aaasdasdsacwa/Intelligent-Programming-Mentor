@@ -7,6 +7,7 @@ import com.tutor.smart.mapper.CourseChapterMapper;
 import com.tutor.smart.mapper.CourseMapper;
 import com.tutor.smart.mapper.KnowledgePointMapper;
 import com.tutor.smart.mapper.LearningResourceMapper;
+import com.tutor.smart.mapper.ProblemKnowledgeMapper;
 import com.tutor.smart.mapper.ProblemMapper;
 import com.tutor.smart.mapper.UserKnowledgeMasteryMapper;
 import com.tutor.smart.model.entity.AssessmentQuestion;
@@ -16,6 +17,7 @@ import com.tutor.smart.model.entity.CourseChapter;
 import com.tutor.smart.model.entity.KnowledgePoint;
 import com.tutor.smart.model.entity.LearningResource;
 import com.tutor.smart.model.entity.Problem;
+import com.tutor.smart.model.entity.ProblemKnowledge;
 import com.tutor.smart.model.entity.UserKnowledgeMastery;
 import com.tutor.smart.model.vo.RecommendOverviewVO;
 import com.tutor.smart.service.RecommendationService;
@@ -38,7 +40,7 @@ import java.util.stream.Collectors;
 
 /**
  * 个性化推荐服务实现类
- * 四合一推荐：薄弱知识点（mastery<40 Top5）+ 学习资源/课程章节 + 按 tag 匹配的编程题
+ * 四合一推荐：薄弱知识点（mastery<40 Top5）+ 学习资源/课程章节 + 按知识点关联的编程题
  * + 按知识点精确关联的题库客观题 + 推荐课程
  */
 @Service
@@ -76,6 +78,9 @@ public class RecommendationServiceImpl implements RecommendationService {
     @Autowired
     private ProblemMapper problemMapper;
 
+    @Autowired
+    private ProblemKnowledgeMapper problemKnowledgeMapper;
+
     @Override
     public RecommendOverviewVO getOverview(Long userId) {
         RecommendOverviewVO vo = new RecommendOverviewVO();
@@ -103,7 +108,7 @@ public class RecommendationServiceImpl implements RecommendationService {
                         weakRows.stream().map(UserKnowledgeMastery::getKnowledgePointId).toList())
                 .stream().collect(Collectors.toMap(KnowledgePoint::getId, Function.identity(), (a, b) -> a));
 
-        // 全量编程题（15 道，内存匹配）
+        // 全量编程题（标签回退匹配用）
         List<Problem> allProblems = problemMapper.selectList(null);
         // 全量章节+课程（课程推荐与章节关联共用）
         Map<Long, Course> courseMap = courseMapper.selectList(null).stream()
@@ -155,27 +160,51 @@ public class RecommendationServiceImpl implements RecommendationService {
                 }
             }
 
-            // 匹配编程题：point.tag 冒号后缀 全等 problem.tags 元素
-            String pointSuffix = suffixOf(point.getTag());
-            for (Problem problem : allProblems) {
-                if (problem.getTags() == null || pointSuffix == null) {
-                    continue;
-                }
-                for (String element : problem.getTags().split(",")) {
-                    if (pointSuffix.equals(element.trim().toLowerCase(Locale.ROOT))) {
-                        RecommendOverviewVO.ProblemVO pv = new RecommendOverviewVO.ProblemVO();
-                        pv.setId(problem.getId());
-                        pv.setTitle(problem.getTitle());
-                        pv.setDifficulty(problem.getDifficulty());
-                        pv.setMatchTag(element.trim());
-                        pv.setReason("薄弱点「" + point.getName() + "」需要巩固，该题标签「" + element.trim()
-                                + "」与之匹配，建议优先练习");
-                        wp.getProblems().add(pv);
+            // 匹配编程题：优先 problem_knowledge 精确挂载，没有映射时再按 tag 后缀回退
+            List<Long> linkedIds = problemKnowledgeMapper.selectList(
+                            new QueryWrapper<ProblemKnowledge>().eq("knowledge_point_id", point.getId()))
+                    .stream().map(ProblemKnowledge::getProblemId).filter(id -> id != null).distinct().toList();
+            if (!linkedIds.isEmpty()) {
+                Map<Long, Problem> linkedMap = problemMapper.selectBatchIds(linkedIds).stream()
+                        .collect(Collectors.toMap(Problem::getId, Function.identity(), (a, b) -> a));
+                for (Long problemId : linkedIds) {
+                    Problem problem = linkedMap.get(problemId);
+                    if (problem == null) {
+                        continue;
+                    }
+                    RecommendOverviewVO.ProblemVO pv = new RecommendOverviewVO.ProblemVO();
+                    pv.setId(problem.getId());
+                    pv.setTitle(problem.getTitle());
+                    pv.setDifficulty(problem.getDifficulty());
+                    pv.setMatchTag(point.getTag());
+                    pv.setReason("本题挂在薄弱点「" + point.getName() + "」下，建议优先练习");
+                    wp.getProblems().add(pv);
+                    if (wp.getProblems().size() >= ITEM_LIMIT) {
                         break;
                     }
                 }
-                if (wp.getProblems().size() >= ITEM_LIMIT) {
-                    break;
+            } else {
+                String pointSuffix = suffixOf(point.getTag());
+                for (Problem problem : allProblems) {
+                    if (problem.getTags() == null || pointSuffix == null) {
+                        continue;
+                    }
+                    for (String element : problem.getTags().split(",")) {
+                        if (pointSuffix.equals(element.trim().toLowerCase(Locale.ROOT))) {
+                            RecommendOverviewVO.ProblemVO pv = new RecommendOverviewVO.ProblemVO();
+                            pv.setId(problem.getId());
+                            pv.setTitle(problem.getTitle());
+                            pv.setDifficulty(problem.getDifficulty());
+                            pv.setMatchTag(element.trim());
+                            pv.setReason("薄弱点「" + point.getName() + "」需要巩固，该题标签「" + element.trim()
+                                    + "」与之匹配，建议优先练习");
+                            wp.getProblems().add(pv);
+                            break;
+                        }
+                    }
+                    if (wp.getProblems().size() >= ITEM_LIMIT) {
+                        break;
+                    }
                 }
             }
 

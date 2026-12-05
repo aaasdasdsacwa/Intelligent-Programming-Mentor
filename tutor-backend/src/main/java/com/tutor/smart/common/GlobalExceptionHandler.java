@@ -29,7 +29,7 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(RuntimeException.class)
     public BaseResponse<?> runtimeExceptionHandler(RuntimeException e) {
-        log.error("系统运行异常 (RuntimeException): ", e);
+        log.error("系统运行异常 ({}): {}", e.getClass().getSimpleName(), e.getMessage(), e);
         return ResultUtils.error(ErrorCode.SYSTEM_ERROR, "系统运行异常，请稍后再试");
     }
 }
