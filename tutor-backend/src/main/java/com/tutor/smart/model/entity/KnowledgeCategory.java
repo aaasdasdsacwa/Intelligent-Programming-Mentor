@@ -7,25 +7,35 @@ import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 import java.io.Serializable;
 import java.time.LocalDateTime;
-import java.time.LocalDateTime;
-import com.fasterxml.jackson.annotation.JsonFormat; // 💡 推荐导入，用于格式化 JSON 输出
+
+/**
+ * 知识分类实体（树形：虚拟根 → 5 语言 → 24 主题）
+ */
 @Data
-@TableName("question_submit")
-public class QuestionSubmit implements Serializable {
+@TableName("knowledge_category")
+public class KnowledgeCategory implements Serializable {
+
     private static final long serialVersionUID = 1L;
 
     @TableId(type = IdType.AUTO)
     private Long id;
-    private String language;
-    private String code;
-    private Integer status;
-    private String errorMsg;
-    private Long runTime;
-    private Long problemId;
-    private Long userId;
-    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
+
+    private String name;
+
+    /** 父分类id，0为根 */
+    private Long parentId;
+
+    private Integer sort;
+
+    /** 图标名（emoji） */
+    private String icon;
+
+    private String description;
+
     private LocalDateTime createTime;
+
     private LocalDateTime updateTime;
+
     @TableLogic
     private Integer isDeleted;
 }

@@ -29,8 +29,8 @@ const handleLogin = async () => {
     const res = await axios.post('/api/user/login', loginForm.value)
     if (res.data.code === 0) {
       ElMessage.success('登录成功！')
-      // 成功登录后跳转到路线图规划页面（后续会写）
-      router.push('/roadmap')
+      // 成功登录后跳转到学习首页
+      router.push('/workspace/home')
     } else {
       ElMessage.error(res.data.message || '登录失败')
     }

@@ -1,7 +1,7 @@
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, onBeforeUnmount, computed, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { Compass, Document, User, SwitchButton, Cpu, Edit, InfoFilled } from '@element-plus/icons-vue'
+import { User, SwitchButton, Cpu } from '@element-plus/icons-vue'
 import axios from 'axios'
 import { ElMessage } from 'element-plus'
 import AiAssistant from './AiAssistant.vue' // 引入 AI 问答组件
@@ -10,42 +10,8 @@ const router = useRouter()
 const route = useRoute()
 const currentUser = ref(null)
 
-// 动态绑定高亮
-const activeMenu = ref(route.path)
-
-// 修改密码弹窗相关状态
-const passwordDialogVisible = ref(false)
-const passwordLoading = ref(false)
-const passwordFormRef = ref(null)
-const passwordForm = ref({
-  oldPassword: '',
-  newPassword: '',
-  confirmPassword: ''
-})
-
-// 表单前端规则判定
-const passwordRules = {
-  oldPassword: [
-    { required: true, message: '请输入当前密码', trigger: 'blur' }
-  ],
-  newPassword: [
-    { required: true, message: '请设置新密码', trigger: 'blur' },
-    { min: 6, message: '新密码不能少于 6 位', trigger: 'blur' }
-  ],
-  confirmPassword: [
-    { required: true, message: '请再次输入新密码确认', trigger: 'blur' },
-    {
-      validator: (rule, value, callback) => {
-        if (value !== passwordForm.value.newPassword) {
-          callback(new Error('两次输入的新密码不一致！'))
-        } else {
-          callback()
-        }
-      },
-      trigger: 'blur'
-    }
-  ]
-}
+// 动态绑定高亮：参数路由/隐藏路由通过 meta.activeMenu 正确高亮
+const activeMenu = computed(() => route.meta.activeMenu || route.path)
 
 const fetchUser = async () => {
   try {
@@ -62,6 +28,8 @@ const fetchUser = async () => {
 
 // 退出登录
 const handleLogout = async () => {
+  // 结算学习会话（fire-and-forget，失败静默）
+  axios.post('/api/session/end').catch(() => {})
   try {
     const res = await axios.post('/api/user/logout')
     if (res.data.code === 0) {
@@ -75,42 +43,30 @@ const handleLogout = async () => {
   }
 }
 
-// 🌟 新增：提交修改密码请求
-const handleUpdatePassword = () => {
-  if (!passwordFormRef.value) return
+// 阶段7：站内通知未读角标
+const unreadCount = ref(0)
+let unreadTimer = null
 
-  passwordFormRef.value.validate(async (valid) => {
-    if (!valid) return
-
-    passwordLoading.value = true
-    try {
-      const res = await axios.post('/api/user/update/password', {
-        oldPassword: passwordForm.value.oldPassword,
-        newPassword: passwordForm.value.newPassword
-      })
-
-      if (res.data.code === 0) {
-        ElMessage({
-          message: '🎉 密码修改成功！请使用新密码重新登录。',
-          type: 'success',
-          duration: 3000
-        })
-        passwordDialogVisible.value = false
-        // 修改密码成功后，强制退出会话并返回登录大厅
-        await handleLogout()
-      } else {
-        ElMessage.error(res.data.message || '密码修改失败')
-      }
-    } catch (err) {
-      ElMessage.error('无法连接密码服务，请确认后端 update/password 接口已编译启动')
-    } finally {
-      passwordLoading.value = false
-    }
-  })
+const fetchUnread = async () => {
+  try {
+    const res = await axios.get('/api/notification/unread/count')
+    if (res.data.code === 0) unreadCount.value = res.data.data || 0
+  } catch (err) {
+    // 角标查询失败不打扰用户
+  }
 }
+
+// 从个人中心离开时通常已经读过通知了，切页时顺手同步一次角标
+watch(() => route.path, fetchUnread)
 
 onMounted(() => {
   fetchUser()
+  fetchUnread()
+  unreadTimer = setInterval(fetchUnread, 60000)
+})
+
+onBeforeUnmount(() => {
+  if (unreadTimer) clearInterval(unreadTimer)
 })
 </script>
 
@@ -129,21 +85,119 @@ onMounted(() => {
           background-color="#0f172a"
           text-color="#94a3b8"
           active-text-color="#3b82f6"
+          unique-opened
           router
       >
-        <el-menu-item index="/workspace/roadmap">
-          <el-icon><Compass /></el-icon>
-          <span>🎯 智能学习路径</span>
+        <el-menu-item index="/workspace/home">
+          <el-icon><HomeFilled /></el-icon>
+          <span>学习首页</span>
         </el-menu-item>
 
-        <el-menu-item index="/workspace/problems">
-          <el-icon><Document /></el-icon>
-          <span>📚 标准题库中心</span>
+        <el-menu-item index="/workspace/roadmap">
+          <el-icon><Compass /></el-icon>
+          <span>学习路线</span>
         </el-menu-item>
-        <!-- 🌟 新增：挂载个人评测历史选项卡 -->
-        <el-menu-item index="/workspace/submissions">
-          <el-icon><Clock /></el-icon>
-          <span>📜 个人评测历史</span>
+
+        <!-- 注意：el-sub-menu 的 index 必须是非路由字符串，否则 router 模式点击分组头会触发导航 -->
+        <el-sub-menu index="ability">
+          <template #title>
+            <el-icon><DataAnalysis /></el-icon>
+            <span>能力中心</span>
+          </template>
+          <el-menu-item index="/workspace/ability/profile">
+            <el-icon><PieChart /></el-icon>
+            <span>能力画像</span>
+          </el-menu-item>
+          <el-menu-item index="/workspace/ability/mastery">
+            <el-icon><Histogram /></el-icon>
+            <span>知识点掌握度</span>
+          </el-menu-item>
+          <el-menu-item index="/workspace/ability/assessment">
+            <el-icon><EditPen /></el-icon>
+            <span>能力评估</span>
+          </el-menu-item>
+        </el-sub-menu>
+
+        <el-sub-menu index="study">
+          <template #title>
+            <el-icon><Reading /></el-icon>
+            <span>学习中心</span>
+          </template>
+          <el-menu-item index="/workspace/study/knowledge">
+            <el-icon><Files /></el-icon>
+            <span>知识体系</span>
+          </el-menu-item>
+          <el-menu-item index="/workspace/study/courses">
+            <el-icon><Notebook /></el-icon>
+            <span>课程中心</span>
+          </el-menu-item>
+        </el-sub-menu>
+
+        <el-sub-menu index="practice">
+          <template #title>
+            <el-icon><EditPen /></el-icon>
+            <span>智能练习</span>
+          </template>
+          <el-menu-item index="/workspace/practice/recommend">
+            <el-icon><MagicStick /></el-icon>
+            <span>推荐练习</span>
+          </el-menu-item>
+          <el-menu-item index="/workspace/practice/problems">
+            <el-icon><Document /></el-icon>
+            <span>题库中心</span>
+          </el-menu-item>
+          <el-menu-item index="/workspace/practice/wrong">
+            <el-icon><CircleClose /></el-icon>
+            <span>错题本</span>
+          </el-menu-item>
+          <el-menu-item index="/workspace/practice/strengthen">
+            <el-icon><Aim /></el-icon>
+            <span>强化训练</span>
+          </el-menu-item>
+        </el-sub-menu>
+
+        <el-sub-menu index="coding">
+          <template #title>
+            <el-icon><Monitor /></el-icon>
+            <span>编程实践</span>
+          </template>
+          <el-menu-item index="/workspace/coding/problems">
+            <el-icon><DocumentCopy /></el-icon>
+            <span>编程题</span>
+          </el-menu-item>
+          <el-menu-item index="/workspace/coding/submissions">
+            <el-icon><Clock /></el-icon>
+            <span>提交记录</span>
+          </el-menu-item>
+        </el-sub-menu>
+
+        <el-sub-menu index="assistant">
+          <template #title>
+            <el-icon><ChatDotRound /></el-icon>
+            <span>AI 助手</span>
+          </template>
+          <el-menu-item index="/workspace/assistant/tutor">
+            <el-icon><ChatLineRound /></el-icon>
+            <span>AI 导师</span>
+          </el-menu-item>
+          <el-menu-item index="/workspace/assistant/analysis">
+            <el-icon><DataLine /></el-icon>
+            <span>代码分析</span>
+          </el-menu-item>
+          <el-menu-item index="/workspace/assistant/report">
+            <el-icon><TrendCharts /></el-icon>
+            <span>学习报告</span>
+          </el-menu-item>
+        </el-sub-menu>
+
+        <el-menu-item index="/workspace/profile">
+          <el-icon><User /></el-icon>
+          <span>个人中心</span>
+          <el-badge
+              v-if="unreadCount > 0"
+              :value="unreadCount"
+              :max="99"
+              class="menu-badge" />
         </el-menu-item>
       </el-menu>
     </el-aside>
@@ -153,7 +207,7 @@ onMounted(() => {
       <!-- 顶部 Header 用户状态栏 -->
       <el-header class="layout-header">
         <div class="header-left-title">
-          <span>{{ route.name === 'Roadmap' ? '个性化路线规划' : '算法评测训练库' }}</span>
+          <span>{{ route.meta.title || '智能编程导师' }}</span>
         </div>
 
         <div class="header-right-user" v-if="currentUser">
@@ -162,19 +216,6 @@ onMounted(() => {
             <el-icon class="user-icon"><User /></el-icon>
             <span class="nickname">{{ currentUser.nickname || currentUser.username }}</span>
           </div>
-
-          <el-divider direction="vertical" />
-
-          <!-- 🌟 新增：修改密码按钮入口 -->
-          <el-button
-              type="primary"
-              link
-              :icon="Edit"
-              class="password-link-btn"
-              @click="passwordDialogVisible = true"
-          >
-            修改密码
-          </el-button>
 
           <el-divider direction="vertical" />
 
@@ -203,57 +244,6 @@ onMounted(() => {
 
     <!-- 全局挂载：AI 编程答疑助手悬浮窗 -->
     <AiAssistant />
-
-    <!-- 🌟 新增：修改密码 el-dialog 对话表单 -->
-    <el-dialog
-        v-model="passwordDialogVisible"
-        title="🔐 修改账户登录密码"
-        width="450px"
-        destroy-on-close
-    >
-      <el-form
-          ref="passwordFormRef"
-          :model="passwordForm"
-          :rules="passwordRules"
-          label-position="top"
-      >
-        <el-form-item label="当前原密码" prop="oldPassword" required>
-          <el-input
-              v-model="passwordForm.oldPassword"
-              type="password"
-              placeholder="请输入您当前的登录密码"
-              show-password
-          />
-        </el-form-item>
-
-        <el-form-item label="设置新密码" prop="newPassword" required>
-          <el-input
-              v-model="passwordForm.newPassword"
-              type="password"
-              placeholder="请设置新的账户密码（不低于6位）"
-              show-password
-          />
-        </el-form-item>
-
-        <el-form-item label="再次输入新密码" prop="confirmPassword" required>
-          <el-input
-              v-model="passwordForm.confirmPassword"
-              type="password"
-              placeholder="请再次输入新密码以进行确认"
-              show-password
-          />
-        </el-form-item>
-      </el-form>
-
-      <template #footer>
-        <span class="dialog-footer">
-          <el-button @click="passwordDialogVisible = false">取消</el-button>
-          <el-button type="primary" :loading="passwordLoading" @click="handleUpdatePassword">
-            确认修改
-          </el-button>
-        </span>
-      </template>
-    </el-dialog>
   </el-container>
 </template>
 
@@ -297,6 +287,14 @@ onMounted(() => {
 .sidebar-menu {
   border-right: none;
   padding-top: 10px;
+  flex: 1;
+  overflow-y: auto;
+}
+
+/* 未读角标：菜单项内靠右贴边，避免把文字挤开 */
+.menu-badge {
+  margin-left: auto;
+  margin-right: 6px;
 }
 
 :deep(.el-menu-item.is-active) {
@@ -350,16 +348,6 @@ onMounted(() => {
 
 .logout-link-btn {
   font-size: 13.5px;
-}
-
-/* 修改密码按钮微调 */
-.password-link-btn {
-  font-size: 13.5px;
-  color: #3b82f6;
-}
-
-.password-link-btn:hover {
-  color: #1d4ed8;
 }
 
 .layout-content-viewer {

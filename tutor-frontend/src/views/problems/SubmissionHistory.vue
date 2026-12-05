@@ -1,5 +1,5 @@
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, onActivated } from 'vue'
 import { Clock, Search, Refresh, View, CircleCheck, CircleClose, Warning, InfoFilled } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import axios from 'axios'
@@ -20,11 +20,18 @@ const queryForm = ref({
 // 查看详情弹窗状态
 const detailVisible = ref(false)
 const selectedSubmit = ref(null)
+// 阶段7：逐测试点判题明细
+const judgeDetail = ref([])
+const judgeLoading = ref(false)
 
 const fetchList = async () => {
   loading.value = true
   try {
-    const res = await axios.post('/api/judge/list/page', queryForm.value)
+    const payload = { ...queryForm.value }
+    if (payload.problemId === '' || payload.problemId === undefined || Number(payload.problemId) <= 0) {
+      payload.problemId = null
+    }
+    const res = await axios.post('/api/judge/list/page', payload)
     if (res.data.code === 0) {
       listData.value = res.data.data.records
       total.value = res.data.data.total
@@ -56,12 +63,24 @@ const formatTime = (timeStr) => {
 }
 
 // 查看单次提交详情
-const handleShowDetail = (row) => {
+const handleShowDetail = async (row) => {
   selectedSubmit.value = row
   detailVisible.value = true
+
+  // 阶段7 之前的历史提交没有 judge_record，取不到明细属正常情况，静默留空即可
+  judgeDetail.value = []
+  judgeLoading.value = true
+  try {
+    const res = await axios.get(`/api/judge/detail/${row.id}`)
+    if (res.data.code === 0) judgeDetail.value = res.data.data || []
+  } catch (err) {
+    judgeDetail.value = []
+  } finally {
+    judgeLoading.value = false
+  }
 }
 
-onMounted(() => {
+onActivated(() => {
   fetchList()
 })
 </script>
@@ -232,6 +251,45 @@ onMounted(() => {
           <span>用时：<b style="color: #3b82f6;">{{ selectedSubmit.runTime || '--' }} ms</b></span>
         </div>
 
+        <!-- 🌟 阶段7：逐测试点判题明细 -->
+        <div v-loading="judgeLoading" class="judge-detail-block" v-if="judgeLoading || judgeDetail.length">
+          <div class="block-header">
+            <span>判题明细</span>
+            <span class="block-hint" v-if="judgeDetail.length">
+              共 {{ judgeDetail[0].testcaseTotal || judgeDetail.length }} 个测试点
+            </span>
+          </div>
+          <el-collapse v-if="judgeDetail.length">
+            <el-collapse-item
+                v-for="item in judgeDetail"
+                :key="item.id"
+                :name="item.id">
+              <template #title>
+                <div class="testcase-title">
+                  <el-tag size="small" :type="item.status === 0 ? 'success' : 'danger'" effect="plain">
+                    #{{ item.testcaseNo }} {{ item.statusText }}
+                  </el-tag>
+                  <span class="testcase-time">{{ item.timeMs ?? '--' }} ms</span>
+                </div>
+              </template>
+              <div class="testcase-io">
+                <div class="io-col">
+                  <div class="io-label">输入</div>
+                  <pre class="io-pre">{{ item.input || '（无输入）' }}</pre>
+                </div>
+                <div class="io-col">
+                  <div class="io-label">期望输出</div>
+                  <pre class="io-pre">{{ item.expected || '--' }}</pre>
+                </div>
+                <div class="io-col">
+                  <div class="io-label" :class="{ 'io-label-error': item.status !== 0 }">实际输出</div>
+                  <pre class="io-pre" :class="{ 'io-pre-error': item.status !== 0 }">{{ item.actual || '--' }}</pre>
+                </div>
+              </div>
+            </el-collapse-item>
+          </el-collapse>
+        </div>
+
         <!-- 编译/运行报错控制台（仅在非 Accepted 时且有报错日志时展现，黑客终端风格） -->
         <div v-if="selectedSubmit.status !== 0 && selectedSubmit.errorMsg" class="error-terminal-console">
           <div class="terminal-header">
@@ -350,6 +408,76 @@ onMounted(() => {
 
 .meta-row b {
   color: #0f172a;
+}
+
+/* 🌟 阶段7：判题明细 */
+.judge-detail-block {
+  min-height: 40px;
+}
+
+.block-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 13px;
+  font-weight: bold;
+  color: #475569;
+  margin-bottom: 6px;
+}
+
+.block-hint {
+  font-size: 12px;
+  font-weight: normal;
+  color: #94a3b8;
+}
+
+.testcase-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.testcase-time {
+  font-family: monospace;
+  font-size: 12.5px;
+  color: #64748b;
+}
+
+.testcase-io {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+}
+
+.io-label {
+  font-size: 12px;
+  color: #64748b;
+  margin-bottom: 4px;
+}
+
+.io-label-error {
+  color: #ef4444;
+}
+
+.io-pre {
+  margin: 0;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-family: Consolas, "Fira Code", monospace;
+  font-size: 12.5px;
+  color: #334155;
+  white-space: pre-wrap;
+  word-break: break-all;
+  max-height: 120px;
+  overflow-y: auto;
+}
+
+.io-pre-error {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #b91c1c;
 }
 
 /* 黑底终端控制台样式 */

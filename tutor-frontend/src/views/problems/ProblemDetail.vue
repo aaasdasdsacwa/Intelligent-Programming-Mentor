@@ -1,10 +1,13 @@
 <script setup>
-import { ref, onMounted, onBeforeUnmount, nextTick } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
+import { Star, StarFilled } from '@element-plus/icons-vue'
+import { marked } from 'marked'
 import axios from 'axios'
 // 核心：引入 Monaco 编辑器
 import * as monaco from 'monaco-editor'
+import { streamSse } from '../../utils/sse'
 
 const route = useRoute()
 const router = useRouter()
@@ -13,10 +16,21 @@ const problem = ref(null)
 const submitLoading = ref(false)
 const aiLoading = ref(false)
 
+// 阶段7：收藏
+const favored = ref(false)
+const favoriteLoading = ref(false)
+
 // 评测与 AI 选项卡控制
-const activeTab = ref('judge') // 'judge' 评测台 / 'ai' AI 报告
+const activeTab = ref('judge') // 'judge' 评测台 / 'hint' 渐进式提示 / 'ai' AI 报告
 const judgeResult = ref(null)
 const aiReport = ref('')
+
+// 渐进式提示（阶段6）：层级由后端按已发放条数推进，前端无法跳级索要答案
+const hintInfo = ref(null)
+const hintLoading = ref(false)
+
+const renderedAiReport = computed(() => (aiReport.value ? marked.parse(aiReport.value) : ''))
+const renderMarkdown = (text) => (text ? marked.parse(text) : '')
 
 // 编辑器实例与 DOM 节点
 const editorContainer = ref(null)
@@ -116,6 +130,38 @@ const fetchProblem = async () => {
   }
 }
 
+// 阶段7：收藏状态回显与切换
+const loadFavoriteStatus = async () => {
+  try {
+    const res = await axios.get('/api/favorite/status', {
+      params: { targetType: 'problem', targetId: route.params.id }
+    })
+    if (res.data.code === 0) favored.value = !!res.data.data
+  } catch (err) {
+    // 收藏状态拿不到不影响做题，保持未收藏即可
+  }
+}
+
+const toggleFavorite = async () => {
+  favoriteLoading.value = true
+  try {
+    const res = await axios.post('/api/favorite/toggle', {
+      targetType: 'problem',
+      targetId: Number(route.params.id)
+    })
+    if (res.data.code === 0) {
+      favored.value = res.data.data
+      ElMessage.success(favored.value ? '已加入收藏' : '已取消收藏')
+    } else {
+      ElMessage.error(res.data.message || '收藏操作失败')
+    }
+  } catch (err) {
+    ElMessage.error('收藏操作失败')
+  } finally {
+    favoriteLoading.value = false
+  }
+}
+
 // 初始化 Monaco Editor
 const initMonaco = () => {
   // 💡 优先读取本地对应语言缓存的代码，防止多语言覆盖 [1]
@@ -142,7 +188,7 @@ const initMonaco = () => {
   editorInstance.onDidChangeModelContent(() => {
     const currentCode = editorInstance.getValue()
     const currentKey = `code_problem_${route.params.id}_${selectedLang.value}`
-    localStorage.setItem(currentKey, currentCode) [1]
+    localStorage.setItem(currentKey, currentCode)
   })
 }
 
@@ -165,7 +211,7 @@ const handleSubmitCode = async () => {
   let res;
   try {
     res = await axios.post('/api/judge/submit', {
-      problemId: route.params.id,
+      problemId: Number(route.params.id),
       code: userCode,
       language: selectedLang.value
     })
@@ -193,14 +239,12 @@ const handleSubmitCode = async () => {
     if (isAccepted) {
       // 一旦通过，强制在本地设为已通过（1） [1]
       localStorage.setItem(cacheKey, '1')
-      console.log(`[Debug] 写入本地通关状态成功！key: ${cacheKey}`)
     } else {
       // 如果未通过，且该题目之前【从未通过】过，才将其设为未通过（2） [1]
       // 💡 这能防止之前通过了，这次手抖写错了又把状态覆盖回未通过 [1]
       const previouslySolved = localStorage.getItem(cacheKey) === '1'
       if (!previouslySolved) {
         localStorage.setItem(cacheKey, '2')
-        console.log(`[Debug] 写入本地【未通过】状态成功！key: ${cacheKey}`)
       }
     }
 
@@ -219,87 +263,84 @@ const handleSubmitCode = async () => {
   submitLoading.value = false
 }
 
-// 基于原生 Fetch + EventStream 健壮解析大模型 SSE 字符块
+// 流式 AI 诊断：token 由后端 JSON 编码，交给统一的 SSE 解析器还原 Markdown 换行
 const handleAiReviewStream = async () => {
   if (!editorInstance) return
   const userCode = editorInstance.getValue()
 
   aiLoading.value = true
   activeTab.value = 'ai'
-  aiReport.value = '🤖 编程导师正在深度审查你的源码及评测日志，请稍候...'
+  aiReport.value = ''
 
   try {
-    const response = await fetch('/api/review/stream', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json'
+    await streamSse('/api/review/stream', {
+      problemId: route.params.id,
+      code: userCode,
+      language: selectedLang.value,
+      errorMsg: judgeResult.value ? judgeResult.value.errorMsg : ''
+    }, {
+      onToken: async (token) => {
+        aiReport.value += token
+        await nextTick()
+        scrollAiPanelToBottom()
       },
-      body: JSON.stringify({
-        problemId: route.params.id,
-        code: userCode,
-        errorMsg: judgeResult.value ? judgeResult.value.errorMsg : ''
-      })
-    })
-
-    if (!response.ok) {
-      aiReport.value = '❌ 调用 AI 诊断接口异常。'
-      aiLoading.value = false
-      return
-    }
-
-    aiReport.value = '' // 清除提示语，准备接受打字机流式字符
-
-    const reader = response.body.getReader()
-    const decoder = new TextDecoder('utf-8')
-    let buffer = '' // 健壮性缓冲区，解决网络拆包/多字节 UTF-8 字符截断问题
-
-    let isCompleteEvent = false
-
-    while (true) {
-      const { done, value } = await reader.read()
-      if (done) break
-
-      buffer += decoder.decode(value, { stream: true })
-      const lines = buffer.split('\n')
-
-      // 保留最后一个可能未接收完整的行在缓冲区
-      buffer = lines.pop() || ''
-
-      for (const line of lines) {
-        const cleanLine = line.trim()
-        if (!cleanLine) continue
-
-        // 处理自定义事件头
-        if (cleanLine.startsWith('event:')) {
-          const eventName = cleanLine.substring(6).trim()
-          if (eventName === 'complete') {
-            isCompleteEvent = true
-          }
-        }
-
-        // 处理核心数据行
-        if (cleanLine.startsWith('data:')) {
-          // 不要过滤多余的空格，保持 markdown 文档段落缩进
-          const dataToken = cleanLine.substring(5)
-
-          if (isCompleteEvent) {
-            isCompleteEvent = false
-            continue // 过滤完成时的多余信号
-          }
-
-          // 将实时生成的字符块写入文本框
-          aiReport.value += dataToken
-
-          // 自动平滑滚动 AI 诊断视图到底部
-          await nextTick()
-          scrollAiPanelToBottom()
+      onEvent: (name, payload) => {
+        if (name === 'error') {
+          aiReport.value += `\n\n❌ ${payload.message || 'AI 诊断服务异常'}`
         }
       }
-    }
+    })
   } catch (err) {
-    aiReport.value += '\n\n❌ 无法建立连接或大模型握手中断。'
+    aiReport.value += `\n\n❌ ${err.message || '无法建立连接或大模型握手中断'}`
+    ElMessage.error(err.message || 'AI 诊断服务异常')
   } finally {
     aiLoading.value = false
+  }
+}
+
+// ── 渐进式提示（阶段6）──
+// 进入做题台时只回放已发放的提示，不消耗层级
+const loadHintHistory = async () => {
+  try {
+    const res = await axios.get('/api/tutor/hint/history', { params: { problemId: route.params.id } })
+    if (res.data.code === 0) hintInfo.value = res.data.data
+  } catch (err) {
+    // 提示是辅助功能，加载失败不打断做题
+  }
+}
+
+const requestHint = async () => {
+  if (hintLoading.value) return
+  hintLoading.value = true
+  activeTab.value = 'hint'
+  try {
+    const res = await axios.post('/api/tutor/hint', {
+      problemId: Number(route.params.id),
+      code: editorInstance ? editorInstance.getValue() : '',
+      language: selectedLang.value,
+      errorMsg: judgeResult.value ? judgeResult.value.errorMsg : ''
+    })
+    if (res.data.code === 0) {
+      hintInfo.value = res.data.data
+    } else {
+      ElMessage.error(res.data.message || '提示生成失败')
+    }
+  } catch (err) {
+    ElMessage.error('无法连接 AI 导师服务')
+  } finally {
+    hintLoading.value = false
+  }
+}
+
+const resetHints = async () => {
+  try {
+    const res = await axios.post('/api/tutor/hint/reset', { id: Number(route.params.id) })
+    if (res.data.code === 0) {
+      ElMessage.success('提示进度已重置')
+      await loadHintHistory()
+    }
+  } catch (err) {
+    ElMessage.error('重置失败')
   }
 }
 
@@ -314,6 +355,8 @@ const scrollAiPanelToBottom = () => {
 onMounted(async () => {
   await fetchProblem()
   initMonaco()
+  loadHintHistory()
+  loadFavoriteStatus()
 })
 
 onBeforeUnmount(() => {
@@ -328,14 +371,22 @@ onBeforeUnmount(() => {
   <div class="problem-detail-workspace" v-if="problem">
     <!-- 头部简洁工作台栏 -->
     <header class="work-header">
-      <div class="header-left" @click="router.push('/workspace/problems')" style="cursor:pointer">
+      <div class="header-left" @click="router.push('/workspace/coding/problems')" style="cursor:pointer">
         <el-icon size="20" color="#3b82f6"><ArrowLeft /></el-icon>
-        <span class="back-link">退出练习并返回题库</span>
+        <span class="back-link">退出练习并返回编程题</span>
       </div>
       <div class="problem-current-title">
         <span>{{ problem.title }}</span>
       </div>
       <div class="header-right">
+        <el-button
+            size="small"
+            :type="favored ? 'warning' : 'info'"
+            :icon="favored ? StarFilled : Star"
+            :loading="favoriteLoading"
+            @click="toggleFavorite">
+          {{ favored ? '已收藏' : '收藏本题' }}
+        </el-button>
         <el-button type="success" size="small" icon="Compass" @click="router.push('/workspace/roadmap')">
           我的路线图
         </el-button>
@@ -357,6 +408,11 @@ onBeforeUnmount(() => {
               <el-tag v-for="tag in (problem.tags ? problem.tags.split(',') : [])" :key="tag" type="info" size="small">
                 {{ tag.trim() }}
               </el-tag>
+            </div>
+            <!-- 阶段7：判题参数从题目配置读取，不再是沙箱里的固定值 -->
+            <div class="judge-limits">
+              时间限制 <b>{{ problem.timeLimitMs || 5000 }} ms</b>
+              · 内存限制 <b>{{ problem.memoryLimitMb || 128 }} MB</b>
             </div>
           </div>
 
@@ -409,6 +465,9 @@ onBeforeUnmount(() => {
               <el-button type="success" icon="VideoPlay" :loading="submitLoading" :disabled="runLoading" @click="handleSubmitCode">
                 提交并编译运行
               </el-button>
+              <el-button type="warning" icon="MagicStick" :loading="hintLoading" :disabled="submitLoading || runLoading" @click="requestHint">
+                要一级提示
+              </el-button>
               <el-button type="primary" icon="MagicPen" :disabled="submitLoading || runLoading" :loading="aiLoading" @click="handleAiReviewStream">
                 智能 AI 导师诊断
               </el-button>
@@ -454,6 +513,7 @@ onBeforeUnmount(() => {
 
                   <span class="run-info-time" v-if="judgeResult.runTime">
                     运行时间: <b>{{ judgeResult.runTime }}</b> ms
+                    <template v-if="judgeResult.timeLimitMs"> / 限制 {{ judgeResult.timeLimitMs }} ms</template>
                   </span>
                 </div>
 
@@ -478,11 +538,78 @@ onBeforeUnmount(() => {
               </div>
             </el-tab-pane>
 
+            <!-- 渐进式提示：层级由后端推进，卡住时一级一级要，避免直接抄答案 -->
+            <el-tab-pane label="💡 渐进式提示" name="hint">
+              <div class="hint-view">
+                <div class="hint-head">
+                  <div class="hint-progress">
+                    <span
+                        v-for="lv in (hintInfo ? hintInfo.maxLevel : 3)"
+                        :key="lv"
+                        class="hint-dot"
+                        :class="{ 'hint-dot--on': hintInfo && hintInfo.level >= lv }"
+                    >{{ lv }}</span>
+                    <span class="hint-progress-text">
+                      已用 {{ hintInfo ? hintInfo.level : 0 }} / {{ hintInfo ? hintInfo.maxLevel : 3 }} 级提示
+                    </span>
+                  </div>
+                  <div class="hint-actions">
+                    <el-button
+                        v-if="hintInfo && hintInfo.level > 0"
+                        size="small"
+                        text
+                        icon="RefreshLeft"
+                        @click="resetHints"
+                    >重置</el-button>
+                    <el-button
+                        type="primary"
+                        size="small"
+                        icon="MagicStick"
+                        :loading="hintLoading"
+                        :disabled="hintInfo && hintInfo.exhausted"
+                        @click="requestHint"
+                    >
+                      {{ hintInfo && hintInfo.level > 0 ? '再要一级提示' : '给我一点提示' }}
+                    </el-button>
+                  </div>
+                </div>
+
+                <div class="hint-points" v-if="hintInfo && hintInfo.pointNames && hintInfo.pointNames.length">
+                  <span class="hint-points-label">本题考察：</span>
+                  <el-tag v-for="name in hintInfo.pointNames" :key="name" size="small" effect="plain">{{ name }}</el-tag>
+                </div>
+
+                <div class="hint-list" v-if="hintInfo && hintInfo.history && hintInfo.history.length">
+                  <div v-for="item in hintInfo.history" :key="item.id" class="hint-card">
+                    <div class="hint-card-head">第 {{ item.hintLevel }} 级提示</div>
+                    <div class="hint-card-body markdown-dark" v-html="renderMarkdown(item.content)"></div>
+                  </div>
+                </div>
+
+                <!-- 三级用尽后的收尾引导 -->
+                <div class="hint-card hint-card--tip" v-if="hintInfo && hintInfo.exhausted">
+                  三级提示已全部用完，再往下就是直接抄答案了 🙂
+                  先按提示自己改一版；想要逐行的问题定位，去
+                  <b>AI 助手 → 代码分析</b> 提交一次完整诊断。
+                </div>
+
+                <div class="hint-empty" v-if="!hintInfo || !hintInfo.level">
+                  卡住了先别急着看答案 —— 提示分三级递进：<b>方向 → 思路 → 关键实现</b>，
+                  每要一级都会记录下来，尽量用最少的提示做出来。
+                </div>
+              </div>
+            </el-tab-pane>
+
             <!-- AI 导师报告 -->
             <el-tab-pane label="🤖 AI 导师诊断报告" name="ai">
               <div ref="aiPanelDom" class="ai-report-view">
-                <!-- 逐字打字机效果报告 -->
-                <pre class="ai-markdown-text">{{ aiReport }}</pre>
+                <div v-if="!aiReport && aiLoading" class="ai-placeholder">
+                  🤖 编程导师正在结合你的判题结果与历史错误生成诊断报告…
+                </div>
+                <div v-else-if="aiReport" class="markdown-dark" v-html="renderedAiReport"></div>
+                <div v-else class="ai-placeholder">
+                  点击上方【智能 AI 导师诊断】，生成结合判题结果、历史错误与知识点掌握度的诊断报告。
+                </div>
               </div>
             </el-tab-pane>
           </el-tabs>
@@ -573,6 +700,15 @@ onBeforeUnmount(() => {
 .difficulty-and-tags {
   display: flex;
   gap: 6px;
+}
+.judge-limits {
+  margin-top: 8px;
+  font-size: 12.5px;
+  color: #94a3b8;
+}
+.judge-limits b {
+  color: #cbd5e1;
+  font-weight: 600;
 }
 .section-title {
   font-weight: bold;
@@ -746,12 +882,152 @@ onBeforeUnmount(() => {
   overflow-y: auto;
   padding-right: 5px;
 }
-.ai-markdown-text {
-  font-family: inherit;
+.ai-placeholder {
+  font-size: 13px;
+  color: #64748b;
+  line-height: 1.8;
+  padding: 18px 4px;
+}
+
+/* ── 渐进式提示面板 ── */
+.hint-view {
+  height: 150px;
+  overflow-y: auto;
+  padding-right: 5px;
+}
+.hint-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+.hint-progress {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.hint-dot {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1px solid #475569;
+  color: #64748b;
+  font-size: 11px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.hint-dot--on {
+  background: #f59e0b;
+  border-color: #f59e0b;
+  color: #0f172a;
+  font-weight: bold;
+}
+.hint-progress-text {
+  margin-left: 6px;
+  font-size: 12px;
+  color: #94a3b8;
+}
+.hint-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.hint-points {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.hint-points-label {
+  font-size: 12px;
+  color: #64748b;
+}
+.hint-card {
+  background: #0f172a;
+  border: 1px solid #334155;
+  border-left: 3px solid #f59e0b;
+  border-radius: 8px;
+  padding: 10px 14px;
+  margin-bottom: 8px;
+}
+.hint-card--tip {
+  border-left-color: #3b82f6;
+  font-size: 12.5px;
+  color: #94a3b8;
+  line-height: 1.9;
+}
+.hint-card--tip b {
+  color: #3b82f6;
+}
+.hint-card-head {
+  font-size: 12px;
+  color: #f59e0b;
+  font-weight: bold;
+  margin-bottom: 4px;
+}
+.hint-empty {
+  font-size: 12.5px;
+  color: #64748b;
+  line-height: 1.9;
+}
+.hint-empty b {
+  color: #f59e0b;
+}
+
+/* ── 暗色终端里的 Markdown 排版 ── */
+.markdown-dark {
   font-size: 13.5px;
-  line-height: 1.6;
+  line-height: 1.75;
   color: #e2e8f0;
-  white-space: pre-wrap;
-  margin: 0;
+}
+.markdown-dark :deep(h1),
+.markdown-dark :deep(h2),
+.markdown-dark :deep(h3),
+.markdown-dark :deep(h4) {
+  font-size: 14px;
+  color: #f1f5f9;
+  margin: 12px 0 6px;
+}
+.markdown-dark :deep(p),
+.markdown-dark :deep(li) {
+  margin: 5px 0;
+  color: #cbd5e1;
+}
+.markdown-dark :deep(ol),
+.markdown-dark :deep(ul) {
+  padding-left: 20px;
+}
+.markdown-dark :deep(strong) {
+  color: #f1f5f9;
+}
+.markdown-dark :deep(code) {
+  background: #0f172a;
+  color: #fbbf24;
+  border-radius: 3px;
+  padding: 1px 5px;
+  font-size: 12.5px;
+  font-family: Consolas, Monaco, monospace;
+}
+.markdown-dark :deep(pre) {
+  background: #0b1120;
+  border: 1px solid #334155;
+  border-radius: 6px;
+  padding: 10px 12px;
+  overflow-x: auto;
+  margin: 8px 0;
+}
+.markdown-dark :deep(pre code) {
+  background: transparent;
+  color: #e2e8f0;
+  padding: 0;
+}
+.markdown-dark :deep(blockquote) {
+  margin: 8px 0;
+  padding: 6px 12px;
+  border-left: 3px solid #3b82f6;
+  background: #0f172a;
+  border-radius: 0 6px 6px 0;
 }
 </style>

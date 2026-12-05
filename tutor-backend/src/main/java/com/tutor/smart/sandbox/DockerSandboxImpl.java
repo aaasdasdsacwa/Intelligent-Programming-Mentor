@@ -31,14 +31,23 @@ public class DockerSandboxImpl implements CodeSandbox {
     @Autowired
     private DockerClient dockerClient;
 
-    // 运行超时设置 5 秒
-    private static final long TIME_LIMIT = 5000L;
+    // 请求未指定限制时的兜底值（阶段7 起正常由 problem.time_limit_ms / memory_limit_mb 传入）
+    private static final long DEFAULT_TIME_LIMIT = 5000L;
+    private static final long DEFAULT_MEMORY_LIMIT_MB = 128L;
+
+    // 内存下限：低于此值编译型语言的工具链会被 OOM Kill，误判成 RE
+    private static final long MIN_MEMORY_LIMIT_MB = 64L;
 
     @Override
     public ExecuteCodeResponse executeCode(ExecuteCodeRequest executeCodeRequest) {
         String code = executeCodeRequest.getCode();
         String inputCase = executeCodeRequest.getInputCase();
         String language = executeCodeRequest.getLanguage() != null ? executeCodeRequest.getLanguage().toLowerCase() : "java";
+
+        long timeLimit = executeCodeRequest.getTimeLimitMs() != null && executeCodeRequest.getTimeLimitMs() > 0
+                ? executeCodeRequest.getTimeLimitMs() : DEFAULT_TIME_LIMIT;
+        long memoryLimitMb = executeCodeRequest.getMemoryLimitMb() != null && executeCodeRequest.getMemoryLimitMb() > 0
+                ? Math.max(executeCodeRequest.getMemoryLimitMb(), MIN_MEMORY_LIMIT_MB) : DEFAULT_MEMORY_LIMIT_MB;
 
         // 🌟 1. 动态映射不同编程语言的文件后缀名、Docker 基础镜像以及容器内的编译执行命令 [1]
         String suffix;
@@ -104,7 +113,7 @@ public class DockerSandboxImpl implements CodeSandbox {
 
             // 配置挂载参数
             HostConfig hostConfig = HostConfig.newHostConfig()
-                    .withMemory(128 * 1024 * 1024L) // 适当放宽内存限制到 128MB 以便容纳 C++/Go 的多编译器运行
+                    .withMemory(memoryLimitMb * 1024 * 1024L) // 按题目配置的内存上限隔离，默认 128MB 以容纳 C++/Go 的编译器
                     .withCpuCount(1L)
                     .withNetworkMode("none")       // 禁用网络，防止代码攻击
                     .withBinds(new Bind(dockerBindPath, new Volume("/app")));
@@ -143,7 +152,7 @@ public class DockerSandboxImpl implements CodeSandbox {
             dockerClient.execStartCmd(execId).exec(execStartResultCallback);
 
             // 5. 等待执行并检查是否超时
-            boolean finished = execStartResultCallback.awaitCompletion(TIME_LIMIT, TimeUnit.MILLISECONDS);
+            boolean finished = execStartResultCallback.awaitCompletion(timeLimit, TimeUnit.MILLISECONDS);
             long endTime = System.currentTimeMillis();
             long runTime = endTime - startTime;
 
@@ -152,7 +161,7 @@ public class DockerSandboxImpl implements CodeSandbox {
                 return ExecuteCodeResponse.builder()
                         .status(4) // 4 - TLE
                         .runTime(runTime)
-                        .errorMsg("运行超时 (Time Limit Exceeded)")
+                        .errorMsg("运行超时 (Time Limit Exceeded)，本题时间限制 " + timeLimit + " ms")
                         .build();
             }
 

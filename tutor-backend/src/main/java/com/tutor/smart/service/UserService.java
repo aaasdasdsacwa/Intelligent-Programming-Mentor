@@ -31,6 +31,13 @@ public interface UserService extends IService<User> {
      */
     boolean updatePassword(UserUpdatePasswordRequest updateRequest, HttpServletRequest request);
     /**
+     * 修改昵称与头像（阶段7 个人中心）
+     *
+     * @return 更新后的脱敏用户信息
+     */
+    UserVO updateUserInfo(Long userId, String nickname, String avatar);
+
+    /**
      * 获取当前登录用户 (如果未登录则抛出异常)
      */
     UserVO getLoginUser(HttpServletRequest request);

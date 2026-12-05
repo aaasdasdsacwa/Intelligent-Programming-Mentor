@@ -1,16 +1,28 @@
 <script setup>
 import { ref, nextTick } from 'vue'
-import { ChatDotRound, Promotion, Close, Headset } from '@element-plus/icons-vue'
+import { ChatDotRound, Promotion, Close, Headset, Refresh } from '@element-plus/icons-vue'
+import { marked } from 'marked'
 import axios from 'axios'
+
+const WELCOME = '你好！我是你的 AI 编程导师。无论是路线中的概念、还是写代码遇到的 Bug，都可以随时问我！'
 
 const visible = ref(false)
 const inputMsg = ref('')
 const loading = ref(false)
-const chatList = ref([
-  { sender: 'ai', text: '你好！我是你的 AI 编程导师。无论是路线中的概念、还是写代码遇到的 Bug，都可以随时问我！' }
-])
+const chatList = ref([{ sender: 'ai', text: WELCOME }])
+
+// 会话 id 由后端在首次提问时创建并回传，后续提问带上即可续接多轮上下文（阶段6 起落库）
+const sessionId = ref(null)
 
 const chatContainer = ref(null)
+
+const renderMarkdown = (text) => (text ? marked.parse(text) : '')
+
+const resetChat = () => {
+  if (loading.value) return
+  sessionId.value = null
+  chatList.value = [{ sender: 'ai', text: WELCOME }]
+}
 
 const toggleChat = () => {
   visible.value = !visible.value
@@ -33,11 +45,11 @@ const handleSend = async () => {
   const aiMsgIndex = chatList.value.push({ sender: 'ai', text: '导师正在思考中...' }) - 1
 
   try {
-    // 这里采用流式或普通 POST 对接后端 QaController
-    // 示例接口：POST /api/qa/chat 传入问答 DTO
-    const res = await axios.post('/api/qa/chat', { question: userText })
+    // POST /api/qa/chat：带上 sessionId 即在同一会话内续接上下文，返回体带回会话 id
+    const res = await axios.post('/api/qa/chat', { question: userText, sessionId: sessionId.value })
     if (res.data.code === 0) {
-      chatList.value[aiMsgIndex].text = res.data.data
+      sessionId.value = res.data.data.sessionId
+      chatList.value[aiMsgIndex].text = res.data.data.answer
     } else {
       chatList.value[aiMsgIndex].text = '❌ 导师开小差了，请稍后再试：' + res.data.message
     }
@@ -75,7 +87,10 @@ const scrollToBottom = () => {
             <el-icon color="#3b82f6"><Headset /></el-icon>
             <span>AI 编程私教答疑</span>
           </div>
-          <span class="status-online">在线</span>
+          <div class="header-right">
+            <el-icon class="reset-btn" title="开始新对话" @click="resetChat"><Refresh /></el-icon>
+            <span class="status-online">在线</span>
+          </div>
         </div>
 
         <div ref="chatContainer" class="chat-body">
@@ -88,9 +103,10 @@ const scrollToBottom = () => {
             <div class="avatar-box">
               {{ msg.sender === 'user' ? 'ME' : 'AI' }}
             </div>
-            <div class="bubble-content">
+            <div v-if="msg.sender === 'user'" class="bubble-content">
               {{ msg.text }}
             </div>
+            <div v-else class="bubble-content markdown-mini" v-html="renderMarkdown(msg.text)"></div>
           </div>
         </div>
 
@@ -189,6 +205,22 @@ const scrollToBottom = () => {
   font-size: 14.5px;
 }
 
+.header-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.reset-btn {
+  color: #94a3b8;
+  cursor: pointer;
+  font-size: 15px;
+}
+
+.reset-btn:hover {
+  color: #2563eb;
+}
+
 .status-online {
   font-size: 11px;
   color: #10b981;
@@ -251,7 +283,44 @@ const scrollToBottom = () => {
   border-radius: 12px;
   font-size: 13px;
   line-height: 1.5;
-  word-break: break-all;
+  word-break: break-word;
+}
+
+/* AI 气泡内的 Markdown 精简排版 */
+.markdown-mini :deep(p),
+.markdown-mini :deep(li) {
+  margin: 4px 0;
+  line-height: 1.7;
+}
+
+.markdown-mini :deep(ol),
+.markdown-mini :deep(ul) {
+  padding-left: 18px;
+  margin: 4px 0;
+}
+
+.markdown-mini :deep(code) {
+  background: #eef2ff;
+  color: #be185d;
+  border-radius: 3px;
+  padding: 1px 5px;
+  font-size: 12px;
+  font-family: Consolas, Monaco, monospace;
+}
+
+.markdown-mini :deep(pre) {
+  background: #0f172a;
+  border-radius: 6px;
+  padding: 10px 12px;
+  overflow-x: auto;
+  margin: 6px 0;
+}
+
+.markdown-mini :deep(pre code) {
+  background: transparent;
+  color: #e2e8f0;
+  padding: 0;
+  font-size: 12px;
 }
 
 .row-ai .bubble-content {

@@ -102,6 +102,29 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
     }
 
     @Override
+    public UserVO updateUserInfo(Long userId, String nickname, String avatar) {
+        User user = this.getById(userId);
+        if (user == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "当前用户状态异常");
+        }
+        if (StringUtils.isNotBlank(nickname)) {
+            if (nickname.length() > 30) {
+                throw new BusinessException(ErrorCode.PARAMS_ERROR, "昵称不能超过 30 个字符");
+            }
+            user.setNickname(nickname.trim());
+        }
+        // 头像允许清空，因此用 null 判断而不是 isNotBlank
+        if (avatar != null) {
+            user.setAvatar(avatar.trim());
+        }
+        this.updateById(user);
+
+        UserVO userVO = new UserVO();
+        BeanUtils.copyProperties(this.getById(userId), userVO);
+        return userVO;
+    }
+
+    @Override
     public UserVO getLoginUser(HttpServletRequest request) {
         // 1. 从 Session 中获取用户
         Object userObj = request.getSession().getAttribute(USER_LOGIN_STATE);
