@@ -217,24 +217,24 @@ const coverStyle = (index) => ({
 .page-title {
   margin: 0 0 6px;
   font-size: 20px;
-  color: #0f172a;
+  color: var(--tutor-ink);
 }
 
 .page-desc {
   margin: 0;
   font-size: 13px;
-  color: #64748b;
+  color: var(--tutor-muted);
 }
 
 .course-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
   gap: 16px;
 }
 
 .course-card {
   background: #fff;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--tutor-border);
   border-radius: 12px;
   overflow: hidden;
   cursor: pointer;
@@ -242,7 +242,7 @@ const coverStyle = (index) => ({
 }
 
 .course-card:hover {
-  border-color: #3b82f6;
+  border-color: var(--tutor-primary);
   box-shadow: 0 4px 14px rgba(59, 130, 246, 0.14);
   transform: translateY(-2px);
 }
@@ -261,13 +261,13 @@ const coverStyle = (index) => ({
 .course-title {
   margin: 0 0 8px;
   font-size: 16px;
-  color: #0f172a;
+  color: var(--tutor-ink);
 }
 
 .course-desc {
   margin: 0 0 12px;
   font-size: 13px;
-  color: #64748b;
+  color: var(--tutor-muted);
   line-height: 1.6;
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -298,19 +298,19 @@ const coverStyle = (index) => ({
 .detail-title {
   margin: 0;
   font-size: 20px;
-  color: #0f172a;
+  color: var(--tutor-ink);
 }
 
 .detail-layout {
   display: grid;
-  grid-template-columns: 260px 1fr;
+  grid-template-columns: minmax(185px, 245px) minmax(0, 1fr);
   gap: 20px;
   align-items: start;
 }
 
 .chapter-panel {
   background: #fff;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--tutor-border);
   border-radius: 12px;
   padding: 14px 12px;
   position: sticky;
@@ -320,7 +320,7 @@ const coverStyle = (index) => ({
 .chapter-panel-title {
   font-size: 13px;
   font-weight: 600;
-  color: #0f172a;
+  color: var(--tutor-ink);
   padding: 6px 8px 10px;
 }
 
@@ -353,7 +353,7 @@ const coverStyle = (index) => ({
   height: 22px;
   border-radius: 6px;
   background: #f1f5f9;
-  color: #64748b;
+  color: var(--tutor-muted);
   font-size: 12px;
   display: flex;
   align-items: center;
@@ -393,7 +393,7 @@ const coverStyle = (index) => ({
 
 .res-link-title {
   font-size: 12px;
-  color: #64748b;
+  color: var(--tutor-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -401,7 +401,7 @@ const coverStyle = (index) => ({
 
 .content-panel {
   background: #fff;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--tutor-border);
   border-radius: 12px;
   padding: 28px 32px;
   min-height: 480px;
@@ -410,7 +410,7 @@ const coverStyle = (index) => ({
 /* Markdown 正文排版（marked 输出） */
 .markdown-body :deep(h1) {
   font-size: 22px;
-  color: #0f172a;
+  color: var(--tutor-ink);
   margin: 0 0 16px;
   padding-bottom: 10px;
   border-bottom: 1px solid #f1f5f9;
@@ -418,7 +418,7 @@ const coverStyle = (index) => ({
 
 .markdown-body :deep(h2) {
   font-size: 17px;
-  color: #0f172a;
+  color: var(--tutor-ink);
   margin: 24px 0 10px;
 }
 
@@ -447,7 +447,7 @@ const coverStyle = (index) => ({
 
 .markdown-body :deep(pre) {
   background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--tutor-border);
   border-radius: 10px;
   padding: 14px 16px;
   overflow: auto;
@@ -469,14 +469,14 @@ const coverStyle = (index) => ({
 
 .markdown-body :deep(th),
 .markdown-body :deep(td) {
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--tutor-border);
   padding: 8px 14px;
   color: #334155;
 }
 
 .markdown-body :deep(th) {
   background: #f8fafc;
-  color: #0f172a;
+  color: var(--tutor-ink);
   font-weight: 600;
 }
 
@@ -492,4 +492,16 @@ const coverStyle = (index) => ({
   margin: 0;
   color: #475569;
 }
+
+@media (max-width: 990px) {
+  .detail-layout { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .chapter-panel { position: static; max-height: 330px; overflow: auto; }
+  .detail-head { flex-wrap: wrap; }
+}
+
+@media (max-width: 520px) {
+  .course-meta { flex-wrap: wrap; gap: 8px; }
+  .course-grid { gap: 12px; }
+}
+
 </style>

@@ -396,13 +396,13 @@ onMounted(() => {
 .page-title {
   margin: 0 0 6px;
   font-size: 20px;
-  color: #0f172a;
+  color: var(--tutor-ink);
 }
 
 .page-desc {
   margin: 0;
   font-size: 13px;
-  color: #64748b;
+  color: var(--tutor-muted);
 }
 
 .focused-problems {
@@ -432,7 +432,7 @@ onMounted(() => {
   align-items: center;
   gap: 4px;
   background: #fff;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--tutor-border);
   border-radius: 12px;
   padding: 14px 0;
 }
@@ -440,17 +440,17 @@ onMounted(() => {
 .stat-num {
   font-size: 24px;
   font-weight: bold;
-  color: #3b82f6;
+  color: var(--tutor-primary);
 }
 
 .stat-label {
   font-size: 12px;
-  color: #64748b;
+  color: var(--tutor-muted);
 }
 
 .plan-card {
   background: #fff;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--tutor-border);
   border-radius: 12px;
   padding: 20px 24px;
 }
@@ -458,7 +458,7 @@ onMounted(() => {
 .plan-title {
   margin: 0 0 14px;
   font-size: 16px;
-  color: #0f172a;
+  color: var(--tutor-ink);
 }
 
 .weak-chips {
@@ -505,7 +505,7 @@ onMounted(() => {
 
 .generate-label {
   font-size: 13px;
-  color: #64748b;
+  color: var(--tutor-muted);
 }
 
 /* ── 答题阶段 ── */
@@ -528,7 +528,7 @@ onMounted(() => {
 
 .question-card {
   background: #fff;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--tutor-border);
   border-radius: 12px;
   padding: 24px;
 }
@@ -548,7 +548,7 @@ onMounted(() => {
 
 .question-stem {
   font-size: 16px;
-  color: #0f172a;
+  color: var(--tutor-ink);
   line-height: 1.7;
   margin-bottom: 20px;
 }
@@ -571,7 +571,7 @@ onMounted(() => {
 .option-prefix {
   font-weight: bold;
   margin-right: 6px;
-  color: #3b82f6;
+  color: var(--tutor-primary);
 }
 
 .question-actions {
@@ -599,7 +599,7 @@ onMounted(() => {
 /* ── 结果阶段 ── */
 .result-card {
   background: #fff;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--tutor-border);
   border-radius: 12px;
   padding: 36px 32px;
   text-align: center;
@@ -608,7 +608,7 @@ onMounted(() => {
 .result-title {
   margin: 0 0 16px;
   font-size: 20px;
-  color: #0f172a;
+  color: var(--tutor-ink);
 }
 
 .result-score {
@@ -621,17 +621,17 @@ onMounted(() => {
 .score-num {
   font-size: 52px;
   font-weight: bold;
-  color: #3b82f6;
+  color: var(--tutor-primary);
 }
 
 .score-unit {
   font-size: 16px;
-  color: #64748b;
+  color: var(--tutor-muted);
 }
 
 .result-sub {
   font-size: 13px;
-  color: #64748b;
+  color: var(--tutor-muted);
   margin-bottom: 24px;
 }
 
@@ -645,14 +645,14 @@ onMounted(() => {
 .changes-title {
   margin: 0 0 10px;
   font-size: 15px;
-  color: #0f172a;
+  color: var(--tutor-ink);
 }
 
 .change-item {
   display: flex;
   align-items: center;
   gap: 10px;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--tutor-border);
   border-radius: 8px;
   padding: 9px 12px;
   margin-bottom: 6px;
@@ -666,7 +666,7 @@ onMounted(() => {
 
 .change-value {
   font-size: 13px;
-  color: #64748b;
+  color: var(--tutor-muted);
   font-family: monospace;
 }
 
@@ -693,4 +693,11 @@ onMounted(() => {
   justify-content: center;
   gap: 12px;
 }
+
+@media (max-width: 550px) {
+  .stats-bar { gap: 8px; }
+  .result-actions { flex-wrap: wrap; gap: 8px; }
+  .result-actions .el-button + .el-button { margin-left: 0; }
+}
+
 </style>

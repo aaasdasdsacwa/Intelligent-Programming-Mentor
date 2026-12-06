@@ -324,7 +324,7 @@ onActivated(() => {
 
 .table-card {
   border-radius: 16px;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--tutor-border);
 }
 
 .filter-wrapper {
@@ -365,7 +365,7 @@ onActivated(() => {
 
 .date-text {
   font-size: 13px;
-  color: #64748b;
+  color: var(--tutor-muted);
 }
 
 .lang-tag-item {
@@ -384,11 +384,11 @@ onActivated(() => {
 
 .total-summary {
   font-size: 13.5px;
-  color: #64748b;
+  color: var(--tutor-muted);
 }
 
 .total-summary b {
-  color: #0f172a;
+  color: var(--tutor-ink);
 }
 
 /* 🌟 对话框内部样式 */
@@ -408,7 +408,7 @@ onActivated(() => {
 }
 
 .meta-row b {
-  color: #0f172a;
+  color: var(--tutor-ink);
 }
 
 /* 🌟 阶段7：判题明细 */
@@ -441,7 +441,7 @@ onActivated(() => {
 .testcase-time {
   font-family: monospace;
   font-size: 12.5px;
-  color: #64748b;
+  color: var(--tutor-muted);
 }
 
 .testcase-io {
@@ -452,7 +452,7 @@ onActivated(() => {
 
 .io-label {
   font-size: 12px;
-  color: #64748b;
+  color: var(--tutor-muted);
   margin-bottom: 4px;
 }
 
@@ -463,7 +463,7 @@ onActivated(() => {
 .io-pre {
   margin: 0;
   background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--tutor-border);
   border-radius: 6px;
   padding: 8px 10px;
   font-family: Consolas, "Fira Code", monospace;
@@ -534,4 +534,10 @@ onActivated(() => {
   color: #9cdcfe; /* 经典 VS Code 浅蓝代码色 */
   line-height: 1.6;
 }
+
+@media (max-width: 700px) {
+  .filter-wrapper, .input-group, .pagination-footer { flex-wrap: wrap; gap: 10px; }
+  .testcase-io { grid-template-columns: minmax(0, 1fr); }
+}
+
 </style>

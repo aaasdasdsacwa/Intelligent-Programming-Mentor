@@ -272,18 +272,18 @@ onMounted(() => {
 .page-title {
   margin: 0 0 6px;
   font-size: 20px;
-  color: #0f172a;
+  color: var(--tutor-ink);
 }
 
 .page-desc {
   margin: 0;
   font-size: 13px;
-  color: #64748b;
+  color: var(--tutor-muted);
 }
 
 .filter-card {
   background: #fff;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--tutor-border);
   border-radius: 12px;
   padding: 16px 20px;
   margin-bottom: 16px;
@@ -304,7 +304,7 @@ onMounted(() => {
 
 .question-card {
   background: #fff;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--tutor-border);
   border-radius: 12px;
   padding: 16px 20px;
   cursor: pointer;
@@ -312,7 +312,7 @@ onMounted(() => {
 }
 
 .question-card:hover {
-  border-color: #3b82f6;
+  border-color: var(--tutor-primary);
   box-shadow: 0 4px 12px rgba(59, 130, 246, 0.1);
   transform: translateY(-1px);
 }
@@ -349,11 +349,11 @@ onMounted(() => {
 
 .total-summary {
   font-size: 13px;
-  color: #64748b;
+  color: var(--tutor-muted);
 }
 
 .total-summary b {
-  color: #0f172a;
+  color: var(--tutor-ink);
 }
 
 /* 弹窗内容 */
@@ -371,7 +371,7 @@ onMounted(() => {
 
 .detail-stem {
   font-size: 15px;
-  color: #0f172a;
+  color: var(--tutor-ink);
   line-height: 1.8;
   font-weight: 500;
 }
@@ -394,7 +394,7 @@ onMounted(() => {
 
 .option-label {
   font-weight: bold;
-  color: #3b82f6;
+  color: var(--tutor-primary);
   margin-right: 8px;
 }
 
@@ -428,6 +428,12 @@ onMounted(() => {
 
 .answer-value {
   font-weight: bold;
-  color: #0f172a;
+  color: var(--tutor-ink);
 }
+
+@media (max-width: 600px) {
+  .filter-row { gap: 8px; }
+  .filter-row :is(.el-select, .el-input) { max-width: 100%; }
+}
+
 </style>

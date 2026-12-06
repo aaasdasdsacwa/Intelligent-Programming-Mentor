@@ -103,16 +103,23 @@ const handleQuickSearchTag = (tag) => {
 <template>
   <div class="problems-page">
     <div class="problems-container">
+      <header class="problem-list-heading">
+        <div>
+          <h2 class="page-title">编程题库</h2>
+          <p class="page-desc">按标题、难度或标签筛选题目，进入做题台编写和提交代码。</p>
+        </div>
+        <span v-if="total" class="problem-list-count">{{ total }} 道题</span>
+      </header>
 
       <!-- 路线通关模式联动提示 -->
       <transition name="el-zoom-in-top">
         <div class="active-filter-ribbon" v-if="isFilterMode">
           <div class="ribbon-left">
-            <el-icon class="icon-pulse" color="#fff" size="18"><Aim /></el-icon>
-            <span>当前处于<b>【路线图关卡挑战模式】</b>，系统已为你筛选绑定标签 <code>{{ queryForm.tags }}</code> 的专属评测题目！</span>
+            <el-icon size="18"><Aim /></el-icon>
+            <span>正在查看路线关联的题目 <code>{{ queryForm.tags }}</code></span>
           </div>
           <el-button type="warning" size="small" icon="CircleClose" @click="handleClearTagFilter">
-            退出挑战模式
+            清除路线筛选
           </el-button>
         </div>
       </transition>
@@ -123,7 +130,8 @@ const handleQuickSearchTag = (tag) => {
           <div class="input-group">
             <el-input
                 v-model="queryForm.title"
-                placeholder="搜索题目标题..."
+                placeholder="搜索题目标题"
+                aria-label="题目标题"
                 style="width: 200px"
                 clearable
                 prefix-icon="Search"
@@ -133,7 +141,8 @@ const handleQuickSearchTag = (tag) => {
 
             <el-select
                 v-model="queryForm.difficulty"
-                placeholder="选择题目难度"
+                placeholder="难度"
+                aria-label="题目难度"
                 style="width: 140px"
                 clearable
                 @change="fetchProblemList"
@@ -145,7 +154,8 @@ const handleQuickSearchTag = (tag) => {
 
             <el-input
                 v-model="queryForm.tags"
-                placeholder="标签筛选 (如: java)"
+                placeholder="技术标签"
+                aria-label="技术标签"
                 style="width: 160px"
                 clearable
                 prefix-icon="PriceTag"
@@ -272,29 +282,32 @@ const handleQuickSearchTag = (tag) => {
 <style scoped>
 .problems-page { padding: 24px; }
 .problems-container { max-width: 1200px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
-.active-filter-ribbon { background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%); color: #fff; border-radius: 12px; padding: 14px 20px; display: flex; justify-content: space-between; align-items: center; box-shadow: 0 4px 12px rgba(217, 119, 6, 0.2); }
-.ribbon-left { display: flex; align-items: center; gap: 10px; font-size: 14px; }
-.ribbon-left code { background-color: rgba(255, 255, 255, 0.2); padding: 2px 6px; border-radius: 4px; font-family: monospace; font-weight: bold; }
-.icon-pulse { animation: pulse 1.5s infinite; }
-.table-card { border-radius: 16px; border: 1px solid #e2e8f0; }
-.filter-wrapper { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; border-bottom: 1px dashed #f1f5f9; padding-bottom: 18px; }
-.input-group { display: flex; gap: 12px; }
-.btn-group { display: flex; gap: 10px; }
+.problem-list-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.problem-list-heading h2 { margin: 0 0 5px; }
+.problem-list-heading p { margin: 0; }
+.problem-list-count { padding: 4px 10px; border: 1px solid var(--tutor-border); border-radius: 20px; color: var(--tutor-muted); background: var(--tutor-surface); font-size: 12px; }
+.active-filter-ribbon { background: #fff4e1; color: #754814; border: 1px solid #f0d9ac; border-radius: 10px; padding: 12px 15px; display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: center; }
+.ribbon-left { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.ribbon-left code { padding: 2px 6px; border-radius: 4px; background: rgb(255 255 255 / 65%); }
+.table-card { border-radius: var(--tutor-radius); border: 1px solid var(--tutor-border); }
+.filter-wrapper { display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: center; margin-bottom: 16px; border-bottom: 1px solid var(--tutor-border); padding-bottom: 14px; }
+.input-group { display: flex; flex-wrap: wrap; gap: 8px; }
+.input-group :is(.el-select, .el-input) { max-width: 100%; }
+.btn-group { display: flex; gap: 8px; }
+.btn-group .el-button + .el-button { margin-left: 0; }
 .custom-table { border-radius: 8px; overflow: hidden; }
-.problem-title-click { font-weight: bold; color: #3b82f6; cursor: pointer; transition: color 0.2s; }
-.problem-title-click:hover { color: #1d4ed8; text-decoration: underline; }
+.problem-title-click { font-weight: 650; color: var(--tutor-primary); cursor: pointer; }
+.problem-title-click:hover { text-decoration: underline; }
 .difficulty-indicator { display: inline-flex; align-items: center; gap: 8px; }
 .indicator-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
-.dot-easy { background-color: #10b981; box-shadow: 0 0 8px rgba(16, 185, 129, 0.5); }
-.dot-medium { background-color: #f59e0b; box-shadow: 0 0 8px rgba(245, 158, 11, 0.5); }
-.dot-hard { background-color: #ef4444; box-shadow: 0 0 8px rgba(239, 68, 68, 0.5); }
+.dot-easy { background-color: var(--tutor-success); }
+.dot-medium { background-color: var(--el-color-warning); }
+.dot-hard { background-color: var(--el-color-danger); }
 .difficulty-text { font-size: 13.5px; color: #334155; }
 .tags-wrapper { display: flex; flex-wrap: wrap; gap: 6px; }
-.interactive-tag { cursor: pointer; transition: all 0.2s; }
-.interactive-tag:hover { transform: scale(1.05); background-color: #3b82f6; color: #fff; }
-.pagination-footer { display: flex; justify-content: space-between; align-items: center; margin-top: 24px; padding-top: 18px; border-top: 1px solid #f1f5f9; }
-.total-summary { font-size: 13.5px; color: #64748b; }
-.total-summary b { color: #0f172a; }
-.challenge-btn { border-radius: 6px; font-weight: bold; }
-@keyframes pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.7; transform: scale(1.05); } }
+.interactive-tag { cursor: pointer; }
+.interactive-tag:hover { background-color: var(--tutor-primary-soft); color: var(--tutor-primary); }
+.pagination-footer { display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: center; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--tutor-border); }
+.total-summary { font-size: 13px; color: var(--tutor-muted); }
+.total-summary b { color: var(--tutor-ink); }
 </style>
