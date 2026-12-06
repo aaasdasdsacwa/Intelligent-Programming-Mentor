@@ -18,6 +18,9 @@ public class JudgeRecordVO implements Serializable {
 
     private Integer testcaseTotal;
 
+    /** 当前查看者只能看到测试点的状态与耗时。 */
+    private Boolean hidden;
+
     private String input;
 
     private String expected;

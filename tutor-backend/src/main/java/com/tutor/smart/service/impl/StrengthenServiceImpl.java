@@ -1,12 +1,18 @@
 package com.tutor.smart.service.impl;
 
+import cn.hutool.json.JSONUtil;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.tutor.smart.common.BusinessException;
+import com.tutor.smart.common.ErrorCode;
 import com.tutor.smart.mapper.AssessmentQuestionMapper;
 import com.tutor.smart.mapper.KnowledgePointMapper;
+import com.tutor.smart.mapper.StrengthenBatchMapper;
 import com.tutor.smart.mapper.UserKnowledgeMasteryMapper;
 import com.tutor.smart.mapper.WrongQuestionMapper;
+import com.tutor.smart.model.dto.StrengthenSubmitRequest;
 import com.tutor.smart.model.entity.AssessmentQuestion;
 import com.tutor.smart.model.entity.KnowledgePoint;
+import com.tutor.smart.model.entity.StrengthenBatch;
 import com.tutor.smart.model.entity.UserKnowledgeMastery;
 import com.tutor.smart.model.entity.WrongQuestion;
 import com.tutor.smart.model.vo.StrengthenPlanVO;
@@ -17,10 +23,10 @@ import com.tutor.smart.service.LearningRecordService;
 import com.tutor.smart.service.MasteryService;
 import com.tutor.smart.service.StrengthenService;
 import com.tutor.smart.service.WrongBookService;
-import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -35,7 +41,6 @@ import java.util.stream.Collectors;
  * 强化训练服务实现类
  */
 @Service
-@Slf4j
 public class StrengthenServiceImpl implements StrengthenService {
 
     /** 薄弱点阈值（与推荐页一致） */
@@ -48,6 +53,9 @@ public class StrengthenServiceImpl implements StrengthenService {
 
     @Autowired
     private AssessmentQuestionMapper questionMapper;
+
+    @Autowired
+    private StrengthenBatchMapper batchMapper;
 
     @Autowired
     private UserKnowledgeMasteryMapper masteryMapper;
@@ -123,31 +131,72 @@ public class StrengthenServiceImpl implements StrengthenService {
         if (questions.size() > limit) {
             questions = questions.subList(0, limit);
         }
+        if (questions.isEmpty()) {
+            return List.of();
+        }
+
+        StrengthenBatch batch = new StrengthenBatch();
+        batch.setUserId(userId);
+        batch.setQuestionsJson(JSONUtil.toJsonStr(questions));
+        batchMapper.insert(batch);
 
         Map<Long, KnowledgePoint> pointMap = pointMapper.selectBatchIds(points).stream()
                 .collect(Collectors.toMap(KnowledgePoint::getId, Function.identity(), (a, b) -> a));
         List<StrengthenQuestionVO> voList = new ArrayList<>(questions.size());
         for (AssessmentQuestion q : questions) {
-            voList.add(toQuestionVO(q, pointMap.get(q.getKnowledgePointId())));
+            StrengthenQuestionVO vo = toQuestionVO(q, pointMap.get(q.getKnowledgePointId()));
+            vo.setBatchId(batch.getId());
+            voList.add(vo);
         }
         return voList;
     }
 
     @Override
-    public StrengthenResultVO submit(Long userId, List<Long> questionIds, List<String> answers) {
-        StrengthenResultVO vo = new StrengthenResultVO();
-        if (questionIds == null || questionIds.isEmpty()) {
-            vo.setTotal(0);
-            vo.setCorrectCount(0);
-            vo.setAccuracy(0);
-            return vo;
+    @Transactional(rollbackFor = Exception.class)
+    public StrengthenResultVO submit(Long userId, StrengthenSubmitRequest request) {
+        if (request.getBatchId() == null || request.getBatchId() <= 0) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "训练题组已失效，请重新生成");
         }
-        Map<Long, AssessmentQuestion> questionMap = questionMapper.selectBatchIds(questionIds).stream()
-                .collect(Collectors.toMap(AssessmentQuestion::getId, Function.identity(), (a, b) -> a));
+        // 同一题组的并发提交在数据库中串行，结果与学习记录共同提交。
+        StrengthenBatch batch = batchMapper.selectOne(new QueryWrapper<StrengthenBatch>()
+                .eq("id", request.getBatchId()).eq("user_id", userId).last("FOR UPDATE"));
+        if (batch == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "训练题组不存在，请重新生成");
+        }
+        List<AssessmentQuestion> questions = JSONUtil.parseArray(batch.getQuestionsJson()).toList(AssessmentQuestion.class);
+        Map<Long, String> submitted = new HashMap<>();
+        for (StrengthenSubmitRequest.Item item : request.getQuestions()) {
+            if (item == null || item.getQuestionId() == null || StringUtils.isBlank(item.getAnswer())
+                    || submitted.putIfAbsent(item.getQuestionId(), item.getAnswer().trim()) != null) {
+                throw new BusinessException(ErrorCode.PARAMS_ERROR, "作答缺失或题目重复");
+            }
+        }
+        List<String> answers = questions.stream().map(q -> submitted.get(q.getId())).toList();
+        if (submitted.size() != questions.size() || answers.contains(null)) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "提交的题目与训练题组不一致");
+        }
+        String answersJson = JSONUtil.toJsonStr(answers);
+        if (batch.getResultJson() != null) {
+            if (!answersJson.equals(batch.getAnswersJson())) {
+                throw new BusinessException(ErrorCode.OPERATION_ERROR, "该题组已提交，如需重练请重新生成");
+            }
+            return JSONUtil.toBean(batch.getResultJson(), StrengthenResultVO.class);
+        }
+        StrengthenResultVO result = gradeBatch(userId, questions, answers);
+        batch.setAnswersJson(answersJson);
+        batch.setResultJson(JSONUtil.toJsonStr(result));
+        if (batchMapper.updateById(batch) != 1) {
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "训练结果保存失败，请重试");
+        }
+        return result;
+    }
+
+    private StrengthenResultVO gradeBatch(Long userId, List<AssessmentQuestion> questions, List<String> answers) {
+        StrengthenResultVO vo = new StrengthenResultVO();
 
         // 触达知识点的重算前快照
         Map<Long, Integer> beforeMap = new HashMap<>();
-        List<Long> touchedPoints = questionMap.values().stream().map(AssessmentQuestion::getKnowledgePointId)
+        List<Long> touchedPoints = questions.stream().map(AssessmentQuestion::getKnowledgePointId)
                 .filter(id -> id != null).distinct().toList();
         if (!touchedPoints.isEmpty()) {
             for (UserKnowledgeMastery row : masteryMapper.selectList(new QueryWrapper<UserKnowledgeMastery>()
@@ -158,13 +207,9 @@ public class StrengthenServiceImpl implements StrengthenService {
 
         List<Long> recordIds = new ArrayList<>();
         int correctCount = 0;
-        for (int i = 0; i < questionIds.size(); i++) {
-            Long questionId = questionIds.get(i);
-            AssessmentQuestion q = questionMap.get(questionId);
-            if (q == null) {
-                continue;
-            }
-            String answer = answers != null && i < answers.size() ? answers.get(i) : "";
+        for (int i = 0; i < questions.size(); i++) {
+            AssessmentQuestion q = questions.get(i);
+            String answer = answers.get(i);
 
             // 权威判分：选择/判断精确比对，简答关键词判分
             boolean correct;
@@ -182,9 +227,10 @@ public class StrengthenServiceImpl implements StrengthenService {
             // 练习行为记录（content 前缀约定：答对：/答错：）
             Long recordId = learningRecordService.record(userId, "practice", q.getKnowledgePointId(), null,
                     q.getId(), null, (correct ? "答对：" : "答错：") + q.getId());
-            if (recordId != null) {
-                recordIds.add(recordId);
+            if (recordId == null) {
+                throw new BusinessException(ErrorCode.OPERATION_ERROR, "练习记录保存失败，请重试");
             }
+            recordIds.add(recordId);
 
             // 错题本联动
             if (correct) {
@@ -202,14 +248,7 @@ public class StrengthenServiceImpl implements StrengthenService {
         }
 
         // 掌握度行为重算（内部联动路线调整）
-        Map<Long, Integer> afterMap = Map.of();
-        if (!recordIds.isEmpty()) {
-            try {
-                afterMap = masteryService.recalcByBehavior(userId, recordIds);
-            } catch (Exception e) {
-                log.warn("强化训练掌握度重算失败（不阻断）, userId: {}", userId, e);
-            }
-        }
+        Map<Long, Integer> afterMap = masteryService.recalcByBehavior(userId, recordIds);
 
         // 知识点掌握度变化（selectBatchIds 不支持空集合，显式短路）
         Map<Long, KnowledgePoint> pointMap = touchedPoints.isEmpty() ? Map.of()
@@ -229,7 +268,7 @@ public class StrengthenServiceImpl implements StrengthenService {
             }
         }
 
-        int total = questionIds.size();
+        int total = questions.size();
         vo.setTotal(total);
         vo.setCorrectCount(correctCount);
         vo.setAccuracy(total == 0 ? 0 : (int) Math.round(100.0 * correctCount / total));

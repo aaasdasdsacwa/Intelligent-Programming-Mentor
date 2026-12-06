@@ -40,7 +40,6 @@ const customInput = ref('')
 const runLoading = ref(false)
 
 // 🌟 1. 新增：支持的多语言选项
-const selectedLang = ref('java')
 const langOptions = [
   { label: 'Java (JDK 17)', value: 'java' },
   { label: 'Python (Python 3)', value: 'python' },
@@ -48,6 +47,11 @@ const langOptions = [
   { label: 'Go (Golang 1.20)', value: 'go' },
   { label: 'JavaScript (Node.js)', value: 'javascript' }
 ]
+const fromRoadmap = computed(() => route.query.from === 'roadmap')
+const requestedLang = typeof route.query.language === 'string' ? route.query.language.toLowerCase() : ''
+const routeLang = requestedLang === 'c++' ? 'cpp' : requestedLang
+const selectedLang = ref(fromRoadmap.value && langOptions.some(lang => lang.value === routeLang) ? routeLang : 'java')
+const exitPractice = () => router.push(fromRoadmap.value ? { name: 'Roadmap' } : { name: 'CodingProblems' })
 
 // 🌟 2. 新增：多语言专属初始化代码模板
 const defaultTemplates = {
@@ -105,7 +109,11 @@ const handleRunDebug = async () => {
         runTime: res.data.data.runTime,
         isDebug: true
       }
-      ElMessage.success('调试代码运行完成')
+      if (judgeResult.value.status === 0) {
+        ElMessage.success('调试代码运行完成')
+      } else {
+        ElMessage.warning('调试未通过，请查看运行结果')
+      }
     } else {
       ElMessage.error(res.data.message || '运行失败')
     }
@@ -371,9 +379,9 @@ onBeforeUnmount(() => {
   <div class="problem-detail-workspace" v-if="problem">
     <!-- 头部简洁工作台栏 -->
     <header class="work-header">
-      <div class="header-left" @click="router.push('/workspace/coding/problems')" style="cursor:pointer">
+      <div class="header-left" @click="exitPractice" style="cursor:pointer">
         <el-icon size="20" color="#3b82f6"><ArrowLeft /></el-icon>
-        <span class="back-link">退出练习并返回编程题</span>
+        <span class="back-link">{{ fromRoadmap ? '返回学习路线' : '退出练习并返回编程题' }}</span>
       </div>
       <div class="problem-current-title">
         <span>{{ problem.title }}</span>
@@ -500,7 +508,7 @@ onBeforeUnmount(() => {
               <div v-else class="terminal-success-or-error">
                 <div class="terminal-status-header">
                   <!-- 自拟调试运行状态指示 -->
-                  <template v-if="judgeResult.isDebug">
+                  <template v-if="judgeResult.isDebug && judgeResult.status === 0">
                     <span class="stat-green">⚙️ Debug Mode (自拟输入运行已完成)</span>
                   </template>
                   <template v-else>
@@ -511,8 +519,11 @@ onBeforeUnmount(() => {
                     <span v-else class="stat-red">❌ Time Limit Exceeded (运行超时)</span>
                   </template>
 
-                  <span class="run-info-time" v-if="judgeResult.runTime">
-                    运行时间: <b>{{ judgeResult.runTime }}</b> ms
+                  <span v-if="judgeResult.testcaseTotal" class="run-info-time">
+                    通过 {{ judgeResult.testcasePassed }} / {{ judgeResult.testcaseTotal }} 个测试点
+                  </span>
+                  <span class="run-info-time" v-if="judgeResult.runTime != null">
+                    {{ judgeResult.isDebug ? '运行时间' : '最长单点耗时' }} <b>{{ judgeResult.runTime }}</b> ms
                     <template v-if="judgeResult.timeLimitMs"> / 限制 {{ judgeResult.timeLimitMs }} ms</template>
                   </span>
                 </div>
@@ -526,12 +537,12 @@ onBeforeUnmount(() => {
                 <!-- 输出结果比对 -->
                 <div v-if="judgeResult.output" class="cases-comparison">
                   <div class="compare-item">
-                    <span class="label-name">你的实际输出 (stdout)：</span>
+                    <span class="label-name">{{ judgeResult.isDebug ? '你的实际输出 (stdout)' : '公开样例实际输出' }}</span>
                     <pre class="output-block">{{ judgeResult.output }}</pre>
                   </div>
                   <!-- 只有在非调试模式（正式提交评测）下，才展示预期答案比对框 -->
                   <div class="compare-item" v-if="!judgeResult.isDebug && judgeResult.expectedOutput">
-                    <span class="label-name">标准答案预期输出：</span>
+                    <span class="label-name">公开样例预期输出</span>
                     <pre class="output-block expected-block">{{ judgeResult.expectedOutput }}</pre>
                   </div>
                 </div>

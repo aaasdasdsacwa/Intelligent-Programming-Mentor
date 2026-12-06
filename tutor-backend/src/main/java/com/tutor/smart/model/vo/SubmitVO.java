@@ -24,6 +24,9 @@ public class SubmitVO implements Serializable {
     private String errorMsg;         // 报错信息
     private Long runTime;            // 运行耗时 (ms)
 
+    private Integer testcasePassed;
+    private Integer testcaseTotal;
+
     // 阶段7：判题参数随结果回传，前端可直接展示"耗时 120ms / 限制 5000ms"
     private Integer timeLimitMs;     // 本题时间限制 (ms)
     private Integer memoryLimitMb;   // 本题内存限制 (MB)

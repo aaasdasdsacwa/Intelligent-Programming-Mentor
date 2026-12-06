@@ -5,208 +5,147 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import axios from 'axios'
 
 const router = useRouter()
-const pageLoading = ref(false)
+const pageLoading = ref(true)
+const pathError = ref('')
 const regenLoading = ref(false)
+const startingNodeId = ref(null)
+const hasFinishedAssessment = ref(false)
 
-// 知识点精讲抽屉相关状态
 const drawerVisible = ref(false)
 const detailLoading = ref(false)
-const selectedNodeName = ref('')
+const detailError = ref('')
+const selectedNode = ref(null)
 const knowledgeDetail = ref('')
+let detailRequest = 0
 
-// 路线调整记录
 const adjustments = ref([])
-
-// 路线数据（PathVO：由能力测评后自动生成，pathId/progress/nodes）
 const activePath = ref(null)
 const pathNodes = computed(() => activePath.value?.nodes || [])
+const completedCount = computed(() => pathNodes.value.filter(node => node.status === 2).length)
+const nextNode = computed(() => pathNodes.value.find(node => node.status !== 2))
 
-// 节点状态统计
-const completedCount = computed(() => pathNodes.value.filter(n => n.status === 2).length)
-const totalCount = computed(() => pathNodes.value.length)
-
-// 初始化获取当前登录用户并刷新路线
-const fetchUser = async () => {
+const refreshPath = async () => {
   pageLoading.value = true
+  pathError.value = ''
   try {
-    const res = await axios.get('/api/user/get/login')
-    if (res.data.code === 0) {
-      await refreshPath()
+    const res = await axios.get('/api/path/my')
+    if (res.data.code !== 0) throw new Error(res.data.message || '学习路线加载失败')
+
+    const path = res.data.data
+    activePath.value = path
+    adjustments.value = []
+    if (path) {
+      const history = await axios.get('/api/path/adjustments', { params: { pathId: path.pathId } }).catch(() => null)
+      if (history?.data.code === 0) adjustments.value = history.data.data || []
     } else {
-      router.push('/login')
+      const status = await axios.get('/api/assessment/status')
+      if (status.data.code !== 0) throw new Error(status.data.message || '测评状态加载失败')
+      hasFinishedAssessment.value = Boolean(status.data.data?.hasFinishedAssessment)
     }
   } catch (err) {
-    router.push('/login')
+    pathError.value = axios.isAxiosError(err) ? '无法连接学习路线服务，请重试。' : err.message
   } finally {
     pageLoading.value = false
   }
 }
 
-const refreshPath = async () => {
-  try {
-    const res = await axios.get('/api/path/my')
-    if (res.data.code === 0) {
-      activePath.value = res.data.data
-      if (activePath.value) {
-        // 同步写入本地缓存（防白屏），旧版缓存无 pathId 时自然被覆盖
-        localStorage.setItem('cached_path', JSON.stringify(activePath.value))
-        await fetchAdjustments()
-      } else {
-        localStorage.removeItem('cached_path')
-        adjustments.value = []
-      }
-    }
-  } catch (err) {
-    // 无路线时页面走缺省态，不打断用户
-  }
-}
-
-// 路线调整记录
-const fetchAdjustments = async () => {
-  if (!activePath.value?.pathId) return
-  try {
-    const res = await axios.get(`/api/path/adjustments?pathId=${activePath.value.pathId}`)
-    if (res.data.code === 0) {
-      adjustments.value = res.data.data || []
-    }
-  } catch (err) {
-    adjustments.value = []
-  }
-}
-
-// 按学习画像重新生成路线（语言/方向来自能力评估，无需表单；旧路线自动归档）
 const handleRegenerate = async () => {
-  try {
-    await ElMessageBox.confirm('将按你的学习画像（语言/方向）重新生成路线，当前路线自动归档保留历史，是否继续？', '重新生成路线', {
-      confirmButtonText: '继续生成',
-      cancelButtonText: '取消',
-      type: 'warning'
-    })
-  } catch (err) {
-    return
+  if (regenLoading.value) return
+  if (activePath.value) {
+    try {
+      await ElMessageBox.confirm('将按当前学习画像重新生成路线。已达标的知识点会带入新路线，当前路线将归档。', '重新生成路线', {
+        confirmButtonText: '继续生成',
+        cancelButtonText: '取消',
+        type: 'warning'
+      })
+    } catch {
+      return
+    }
   }
+
   regenLoading.value = true
   try {
     const res = await axios.post('/api/path/regenerate')
     if (res.data.code === 0) {
-      ElMessage.success('学习路线已更新')
       await refreshPath()
+      if (!pathError.value) ElMessage.success('学习路线已更新')
     } else {
       ElMessage.error(res.data.message || '重新生成失败')
     }
-  } catch (err) {
-    ElMessage.error('无法连接后端服务')
+  } catch {
+    ElMessage.error('无法连接学习路线服务')
   } finally {
     regenLoading.value = false
   }
 }
 
-// 节点状态操作：0→1 开始学习（标记学习中后跳知识体系页学习）
-const handleStartLearning = async (node) => {
-  try {
-    const res = await axios.post(`/api/path/node/status?nodeId=${node.id}&status=1`)
-    if (res.data.code === 0) {
-      await refreshPath()
-      router.push('/workspace/study/knowledge')
-    } else {
-      ElMessage.error(res.data.message || '状态更新失败')
+const goPoint = (point) => router.push({
+  name: 'KnowledgePointDetail',
+  params: { id: point.id },
+  query: { from: 'roadmap' }
+})
+
+const handleLearn = async (node) => {
+  if (startingNodeId.value != null) return
+  if (node.status === 0) {
+    startingNodeId.value = node.id
+    try {
+      const res = await axios.post('/api/path/node/status', null, { params: { nodeId: node.id, status: 1 } })
+      if (res.data.code !== 0 || !res.data.data) {
+        ElMessage.error(res.data.message || '未能开始学习，请刷新路线')
+        return
+      }
+      node.status = 1
+    } catch {
+      ElMessage.error('无法连接学习路线服务')
+      return
+    } finally {
+      startingNodeId.value = null
     }
-  } catch (err) {
-    ElMessage.error('无法连接后端服务')
+  }
+
+  if (node.point) {
+    await goPoint(node.point)
+  } else {
+    await handleShowDetail(node)
   }
 }
 
-// 继续学习：跳知识体系页继续学习该阶段
-const handleContinueLearning = () => {
-  router.push('/workspace/study/knowledge')
-}
-
-// 🌟 获取简单介绍（请求后端节点缓存查询接口，AI 不可用时后端返回模板介绍）
 const handleShowDetail = async (node) => {
-  selectedNodeName.value = node.nodeName
+  const request = ++detailRequest
+  selectedNode.value = node
   knowledgeDetail.value = ''
+  detailError.value = ''
   drawerVisible.value = true
   detailLoading.value = true
-
   try {
-    const res = await axios.get(`/api/path/node/detail?nodeId=${node.id}`)
+    const res = await axios.get('/api/path/node/detail', { params: { nodeId: node.id } })
+    if (request !== detailRequest) return
     if (res.data.code === 0) {
       knowledgeDetail.value = res.data.data
     } else {
-      knowledgeDetail.value = '❌ 无法获取简单介绍：' + res.data.message
+      detailError.value = res.data.message || '概念精讲加载失败'
     }
-  } catch (err) {
-    knowledgeDetail.value = '❌ 无法连接后端服务器，请稍后再试。'
+  } catch {
+    if (request === detailRequest) detailError.value = '无法连接学习路线服务，请重试。'
   } finally {
-    detailLoading.value = false
+    if (request === detailRequest) detailLoading.value = false
   }
 }
 
-// 画像语言 → 题库 language 字段（题库存 java/python/cpp，路线存 Java/Python/C++）
-const BANK_LANGUAGE = {
-  Java: 'java', java: 'java',
-  Python: 'python', python: 'python',
-  'C++': 'cpp', CPlusPlus: 'cpp', cpp: 'cpp',
-  Go: 'go', go: 'go',
-  JavaScript: 'javascript', javascript: 'javascript'
-}
-
-// 知识点 tag 前缀 → 题库主题展示名（与 theme_name 一致，便于题库筛选项回显）
-const BANK_THEME_NAME = {
-  'java-basics': 'Java基础',
-  collection: '集合',
-  exception: '异常',
-  io: 'IO',
-  concurrency: '并发',
-  jvm: 'JVM',
-  mysql: 'MySQL',
-  spring: 'Spring',
-  'python-basics': '基础语法',
-  'python-container': '内置类型与容器',
-  'python-function': '函数与模块',
-  'python-oop': '面向对象与异常',
-  'cpp-basics': '基础语法',
-  'cpp-memory': '指针与内存',
-  'cpp-stl': 'STL',
-  'cpp-oop': '类与继承',
-  'go-basics': '基础语法',
-  'go-container': '切片与Map',
-  'go-interface': '接口与错误处理',
-  'go-concurrency': 'Goroutine并发',
-  'js-basics': '基础语法',
-  'js-function': '函数与作用域',
-  'js-prototype': '原型与对象',
-  'js-async': '异步与ES6'
-}
-
-// 去练习：跳转题库中心，按路线语言 + 当前阶段知识点主题筛选客观题
 const goPractice = (node) => {
-  const query = {}
-  const langRaw = activePath.value?.language
-  const lang = BANK_LANGUAGE[langRaw] || (langRaw ? String(langRaw).toLowerCase() : '')
-  if (lang) query.language = lang
-  const tag = node?.point?.tag
-  if (tag) {
-    const prefix = tag.includes(':') ? tag.slice(0, tag.lastIndexOf(':')) : tag
-    const themeName = BANK_THEME_NAME[prefix]
-    if (themeName) query.theme = themeName
+  if (!node.point) {
+    return router.push({ name: 'ProblemList' })
   }
-  router.push({ path: '/workspace/practice/problems', query })
+  return router.push({
+    name: 'Strengthen',
+    query: { pointId: node.point.id, pointName: node.point.name, language: activePath.value.language }
+  })
 }
 
-// 跳知识点详情
-const goPoint = (point) => {
-  router.push(`/workspace/study/point/${point.id}`)
-}
-
-// 去完成能力测评
-const goAssessment = () => router.push('/workspace/ability/assessment')
-
-// 节点状态展示
-const statusText = (status) => status === 2 ? '已掌握' : (status === 1 ? '学习中' : '未开始')
+const goAssessment = () => router.push({ name: 'Assessment' })
+const statusText = (status) => status === 2 ? '已完成' : (status === 1 ? '学习中' : '未开始')
 const statusType = (status) => status === 2 ? 'success' : (status === 1 ? 'primary' : 'info')
-
-// 知识点掌握度 chip 样式
 const masteryChipClass = (mastery) => {
   if (mastery == null) return 'point-chip point-chip--none'
   if (mastery >= 70) return 'point-chip point-chip--high'
@@ -214,44 +153,28 @@ const masteryChipClass = (mastery) => {
   return 'point-chip point-chip--low'
 }
 
-// 调整记录展示
 const reasonTypeText = (type) => ({ mastery_change: '掌握度变化', manual: '手动操作', user_feedback: '用户反馈', ai_suggest: 'AI 建议' }[type] || type)
 const triggerByText = (by) => ({ system: '系统', user: '用户', ai: 'AI', admin: '管理员' }[by] || by)
 const formatTime = (t) => t ? String(t).replace('T', ' ').slice(0, 16) : '—'
 
 onMounted(() => {
-  // 💡 优先从本地缓存读取路线，避免切换 Tab/刷新导致的白屏现象
-  const cachedPath = localStorage.getItem('cached_path')
-  if (cachedPath) {
-    try {
-      const cached = JSON.parse(cachedPath)
-      // 兼容旧版缓存：无 pathId 的旧结构直接丢弃
-      if (cached && cached.pathId) {
-        activePath.value = cached
-      }
-    } catch (err) {
-      localStorage.removeItem('cached_path')
-    }
-  }
-  // 学习会话埋点：进入学习路线模块
   axios.post('/api/session/start', { sessionType: 'roadmap' }).catch(() => {})
 })
-
-// keep-alive 页面：每次切回刷新路线状态（测评自动生成/AC 联动后数据最新）
-onActivated(fetchUser)
+onActivated(refreshPath)
 </script>
 
 <template>
   <div class="roadmap-page" v-loading="pageLoading">
     <div class="roadmap-container">
-      <!-- 未生成路线时的缺省占位（路线由能力测评自动生成） -->
-      <div v-if="!activePath" class="empty-state-card">
+      <el-skeleton v-if="pageLoading && !activePath" :rows="6" animated />
+      <el-empty v-else-if="pathError" :description="pathError">
+        <el-button type="primary" @click="refreshPath">重新加载</el-button>
+      </el-empty>
+      <div v-else-if="!activePath || !pathNodes.length" class="empty-state-card">
         <el-card class="placeholder-card">
-          <el-empty description="学习路线由能力测评自动生成：完善学习信息并完成测评后，系统将按你的语言、方向与掌握度规划专属路线。">
-            <div class="empty-icon-box">
-              <el-icon size="48" color="#94a3b8"><Compass /></el-icon>
-            </div>
-            <el-button type="primary" class="empty-btn" @click="goAssessment">去完成能力测评</el-button>
+          <el-empty :description="activePath || hasFinishedAssessment ? '当前没有可学习的路线节点，可以按学习画像生成路线。' : '完善学习画像并完成测评后，系统会生成学习路线。'">
+            <el-button v-if="activePath || hasFinishedAssessment" type="primary" :loading="regenLoading" @click="handleRegenerate">生成学习路线</el-button>
+            <el-button v-else type="primary" @click="goAssessment">去完成能力测评</el-button>
           </el-empty>
         </el-card>
       </div>
@@ -262,7 +185,8 @@ onActivated(fetchUser)
         <div class="dashboard-banner">
           <div class="dashboard-left">
             <h3>{{ activePath.name }}</h3>
-            <p>路线已按你的学习画像自动生成——学习精讲、闯关练习，掌握度达标后路线自动推进更新。</p>
+            <p v-if="nextNode">建议下一步学习「{{ nextNode.nodeName }}」，完成对应练习后可查看掌握度变化。</p>
+            <p v-else>当前路线的节点已全部完成。可以复习已学内容或重新生成路线。</p>
 
             <!-- 画像来源标签 -->
             <div class="meta-tags">
@@ -273,12 +197,8 @@ onActivated(fetchUser)
             <!-- 快捷统计 -->
             <div class="stat-group">
               <div class="stat-item">
-                <span class="number count-completed">{{ completedCount }}/{{ totalCount }} 阶段</span>
-                <span class="label">已完成</span>
-              </div>
-              <div class="stat-item">
-                <span class="number count-learning">{{ activePath.progress ?? 0 }}%</span>
-                <span class="label">总体进度</span>
+                <span class="number count-completed">{{ completedCount }}/{{ pathNodes.length }} 个节点</span>
+                <span class="label">路线完成进度</span>
               </div>
             </div>
           </div>
@@ -311,7 +231,7 @@ onActivated(fetchUser)
                 v-for="node in pathNodes"
                 :key="node.id"
                 placement="top"
-                :timestamp="`第 ${node.sequence} 阶段`"
+                :timestamp="`第 ${node.sequence} 个学习节点`"
             >
               <!-- 自定义节点卡片（状态三色左边条） -->
               <div class="node-interactive-card" :class="`node-card--status-${node.status}`">
@@ -321,6 +241,7 @@ onActivated(fetchUser)
                     <el-icon class="status-icon icon-learn"><Aim /></el-icon>
                     <h4>{{ node.nodeName }}</h4>
                     <el-tag size="small" :type="statusType(node.status)" effect="plain">{{ statusText(node.status) }}</el-tag>
+                    <el-tag v-if="node.id === nextNode?.id" size="small" type="primary">建议下一步</el-tag>
                   </div>
                 </div>
 
@@ -329,7 +250,8 @@ onActivated(fetchUser)
 
                 <!-- 关联知识点 chip（挂知识点 + 掌握度） -->
                 <div v-if="node.point" class="point-chip-row">
-                  <div
+                  <button
+                      type="button"
                       :class="masteryChipClass(node.point.masteryLevel)"
                       @click="goPoint(node.point)"
                   >
@@ -339,43 +261,33 @@ onActivated(fetchUser)
                       掌握度 {{ node.point.masteryLevel }}
                     </span>
                     <span v-else class="point-chip-mastery">未测评</span>
-                  </div>
+                  </button>
                 </div>
 
                 <!-- 底部操作与关联标签 -->
                 <div class="node-card-footer">
-                  <div class="meta-tag-info">
+                  <div v-if="node.matchedTag" class="meta-tag-info">
                     <el-icon><PriceTag /></el-icon>
                     <span>技术标签：<code>{{ node.matchedTag }}</code></span>
                   </div>
 
                   <div class="node-btn-group">
                     <el-button
-                        v-if="node.status === 0"
                         type="primary"
                         size="small"
-                        icon="VideoPlay"
-                        @click="handleStartLearning(node)"
+                        :plain="node.id !== nextNode?.id"
+                        :loading="startingNodeId === node.id"
+                        @click="handleLearn(node)"
                     >
-                      开始学习
+                      {{ node.status === 0 ? '开始学习' : (node.status === 1 ? '继续学习' : '复习知识点') }}
                     </el-button>
                     <el-button
-                        v-else-if="node.status === 1"
-                        type="primary"
-                        size="small"
-                        plain
-                        icon="Reading"
-                        @click="handleContinueLearning"
-                    >
-                      继续学习
-                    </el-button>
-                    <el-button
-                        v-else
+                        v-if="node.point"
                         size="small"
                         icon="Reading"
                         @click="handleShowDetail(node)"
                     >
-                      简单介绍
+                      概念精讲
                     </el-button>
                     <el-button
                         size="small"
@@ -384,7 +296,7 @@ onActivated(fetchUser)
                         icon="Right"
                         @click="goPractice(node)"
                     >
-                      去练习
+                      {{ node.point ? '去练习' : '浏览题库' }}
                     </el-button>
                   </div>
                 </div>
@@ -420,25 +332,19 @@ onActivated(fetchUser)
     <!-- 🌟 知识精讲/简单介绍抽屉面板 -->
     <el-drawer
         v-model="drawerVisible"
-        :title="`📘 概念精讲：${selectedNodeName}`"
-        size="42%"
+        :title="`概念精讲 · ${selectedNode?.nodeName || ''}`"
+        size="min(560px, 100vw)"
         destroy-on-close
         direction="rtl"
     >
       <div v-loading="detailLoading" class="knowledge-drawer-content">
-        <!-- pre 标签保留排版格式 -->
-        <pre class="knowledge-text-block" v-if="knowledgeDetail">{{ knowledgeDetail }}</pre>
-
-        <!-- 底部友好提示框，包含高亮外链 -->
-        <div class="knowledge-runoob-tip" v-if="knowledgeDetail && !detailLoading">
-          <el-icon class="tip-icon"><InfoFilled /></el-icon>
-          <span>
-            此为简单介绍，详细学习请至
-            <a href="https://www.runoob.com" target="_blank" class="runoob-link">runoob.com</a>
-            或知识体系查看完整资料
-          </span>
-        </div>
-
+        <el-empty v-if="detailError" :description="detailError">
+          <el-button @click="handleShowDetail(selectedNode)">重新加载</el-button>
+        </el-empty>
+        <template v-else-if="knowledgeDetail">
+          <pre class="knowledge-text-block">{{ knowledgeDetail }}</pre>
+          <el-button v-if="selectedNode?.point" @click="goPoint(selectedNode.point); drawerVisible = false">打开知识点详情</el-button>
+        </template>
         <el-empty v-else-if="!detailLoading" description="暂无精讲数据" />
       </div>
     </el-drawer>
@@ -470,10 +376,6 @@ onActivated(fetchUser)
   min-height: 450px;
 }
 
-.empty-btn {
-  margin-top: 8px;
-}
-
 /* 进度大屏仪表盘样式 */
 .dashboard-banner {
   background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
@@ -503,6 +405,7 @@ onActivated(fetchUser)
 
 .meta-tags {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin-bottom: 16px;
 }
@@ -524,7 +427,6 @@ onActivated(fetchUser)
 }
 
 .count-completed { color: #10b981; }
-.count-learning { color: #3b82f6; }
 
 .stat-item .label {
   font-size: 12px;
@@ -580,6 +482,7 @@ onActivated(fetchUser)
 .title-with-icon {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 10px;
 }
 
@@ -610,7 +513,9 @@ onActivated(fetchUser)
 .point-chip {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
+  border: 0;
   border-radius: 8px;
   padding: 6px 12px;
   font-size: 12.5px;
@@ -668,8 +573,13 @@ onActivated(fetchUser)
 
 .node-btn-group {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   align-items: center;
+}
+
+.node-btn-group .el-button + .el-button {
+  margin-left: 0;
 }
 
 /* 路线调整记录面板 */
@@ -714,6 +624,8 @@ onActivated(fetchUser)
   padding: 4px 12px;
   display: flex;
   flex-direction: column;
+  gap: 16px;
+  align-items: flex-start;
 }
 
 .knowledge-text-block {
@@ -726,31 +638,10 @@ onActivated(fetchUser)
   flex: 1;
 }
 
-.knowledge-runoob-tip {
-  margin-top: 30px;
-  padding: 12px 16px;
-  background-color: #f0fdf4;
-  border-left: 4px solid #10b981;
-  border-radius: 6px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13.5px;
-  color: #065f46;
-}
-
-.tip-icon {
-  font-size: 16px;
-  color: #10b981;
-}
-
-.runoob-link {
-  color: #10b981;
-  text-decoration: underline;
-  font-weight: bold;
-}
-
-.runoob-link:hover {
-  color: #047857;
+@media (max-width: 820px) {
+  .roadmap-page { padding: 16px; }
+  .dashboard-banner { flex-wrap: wrap; gap: 16px; }
+  .dashboard-right { flex-direction: row; }
+  .node-interactive-card { padding: 14px; }
 }
 </style>

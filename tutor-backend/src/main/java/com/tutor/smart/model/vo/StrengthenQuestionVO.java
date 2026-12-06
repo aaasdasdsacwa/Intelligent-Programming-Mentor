@@ -9,6 +9,8 @@ import java.util.List;
 @Data
 public class StrengthenQuestionVO {
 
+    private Long batchId;
+
     private Long questionId;
 
     /** choice/judge/short_answer */

@@ -6,11 +6,13 @@ import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.tutor.smart.common.BusinessException;
 import com.tutor.smart.common.ErrorCode;
 import com.tutor.smart.mapper.KnowledgePointMapper;
+import com.tutor.smart.mapper.KnowledgeRelationMapper;
 import com.tutor.smart.mapper.LearningPathMapper;
 import com.tutor.smart.mapper.PathNodeMapper;
 import com.tutor.smart.mapper.UserKnowledgeMasteryMapper;
 import com.tutor.smart.model.dto.PathGenerateRequest;
 import com.tutor.smart.model.entity.KnowledgePoint;
+import com.tutor.smart.model.entity.KnowledgeRelation;
 import com.tutor.smart.model.entity.LearningPath;
 import com.tutor.smart.model.entity.PathNode;
 import com.tutor.smart.model.entity.UserKnowledgeMastery;
@@ -31,6 +33,7 @@ import org.springframework.transaction.annotation.Transactional;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -67,6 +70,9 @@ public class LearningPathServiceImpl extends ServiceImpl<LearningPathMapper, Lea
 
     @Autowired
     private KnowledgePointMapper knowledgePointMapper;
+
+    @Autowired
+    private KnowledgeRelationMapper knowledgeRelationMapper;
 
     @Autowired
     private UserKnowledgeMasteryMapper masteryMapper;
@@ -222,7 +228,7 @@ public class LearningPathServiceImpl extends ServiceImpl<LearningPathMapper, Lea
         } catch (Exception e) {
             // AI 超时/异常/格式错误统一降级：按知识树学习顺序生成模板路线（节点直接绑定知识点）
             log.warn("AI 路线生成失败，降级为模板路线: {}", e.getMessage());
-            pathNodes = buildTemplateNodes(languagePoints, language);
+            pathNodes = buildTemplateNodes(languagePoints);
         }
 
         if (pathNodes == null || pathNodes.isEmpty()) {
@@ -236,7 +242,7 @@ public class LearningPathServiceImpl extends ServiceImpl<LearningPathMapper, Lea
     @Transactional(rollbackFor = Exception.class)
     public long generateTemplatePath(Long userId, String language, String target) {
         List<KnowledgePoint> languagePoints = knowledgeService.listPointsByLanguage(language);
-        List<PathNode> pathNodes = buildTemplateNodes(languagePoints, language);
+        List<PathNode> pathNodes = buildTemplateNodes(languagePoints);
         if (pathNodes == null || pathNodes.isEmpty()) {
             throw new BusinessException(ErrorCode.SYSTEM_ERROR, "知识库暂无该语言的知识点，无法生成路线");
         }
@@ -297,25 +303,31 @@ public class LearningPathServiceImpl extends ServiceImpl<LearningPathMapper, Lea
         return pathId;
     }
 
-    /**
-     * 模板路线降级：AI 不可用时按知识树学习顺序生成 4 阶段路线
-     * 每个主题取首个知识点（学习顺序最靠前），节点直接绑定 knowledge_point_id，
-     * 掌握度初始化、路线调整、行为采集等阶段4链路照常生效
-     */
-    private List<PathNode> buildTemplateNodes(List<KnowledgePoint> languagePoints, String language) {
-        if (languagePoints == null || languagePoints.isEmpty()) {
-            return new ArrayList<>();
+    /** 每个主题纳入一个入口，并先安排入口依赖的同语言知识点。 */
+    private List<PathNode> buildTemplateNodes(List<KnowledgePoint> languagePoints) {
+        if (languagePoints.isEmpty()) {
+            return List.of();
         }
-        List<PathNode> nodes = new ArrayList<>();
+        Map<Long, KnowledgePoint> pointMap = languagePoints.stream()
+                .collect(Collectors.toMap(KnowledgePoint::getId, Function.identity()));
+        Map<Long, List<Long>> prerequisites = knowledgeRelationMapper.selectList(new QueryWrapper<KnowledgeRelation>()
+                        .eq("relation_type", "prerequisite")
+                        .in("child_point_id", pointMap.keySet()).in("parent_point_id", pointMap.keySet())
+                        .orderByAsc("parent_point_id"))
+                .stream().collect(Collectors.groupingBy(KnowledgeRelation::getChildPointId,
+                        Collectors.mapping(KnowledgeRelation::getParentPointId, Collectors.toList())));
         Set<Long> seenCategories = new HashSet<>();
+        Set<Long> visiting = new HashSet<>();
+        Set<Long> ordered = new LinkedHashSet<>();
         for (KnowledgePoint point : languagePoints) {
-            if (nodes.size() >= 4) {
-                break;
+            if (seenCategories.add(point.getCategoryId())) {
+                addWithPrerequisites(point.getId(), prerequisites, visiting, ordered);
             }
-            // 每个主题只取第一个知识点（flat 列表按 sort 排序，即各主题的第 1 学习阶段）
-            if (!seenCategories.add(point.getCategoryId())) {
-                continue;
-            }
+        }
+
+        List<PathNode> nodes = new ArrayList<>(ordered.size());
+        for (Long pointId : ordered) {
+            KnowledgePoint point = pointMap.get(pointId);
             PathNode node = new PathNode();
             node.setNodeName(point.getName());
             node.setNodeDesc(point.getDescription() == null
@@ -327,6 +339,21 @@ public class LearningPathServiceImpl extends ServiceImpl<LearningPathMapper, Lea
             nodes.add(node);
         }
         return nodes;
+    }
+
+    private void addWithPrerequisites(Long pointId, Map<Long, List<Long>> prerequisites,
+                                      Set<Long> visiting, Set<Long> ordered) {
+        if (ordered.contains(pointId)) {
+            return;
+        }
+        if (!visiting.add(pointId)) {
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "知识点先修关系存在循环，暂时无法生成路线");
+        }
+        for (Long prerequisiteId : prerequisites.getOrDefault(pointId, List.of())) {
+            addWithPrerequisites(prerequisiteId, prerequisites, visiting, ordered);
+        }
+        visiting.remove(pointId);
+        ordered.add(pointId);
     }
 
     /**
@@ -409,6 +436,7 @@ public class LearningPathServiceImpl extends ServiceImpl<LearningPathMapper, Lea
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public boolean updateNodeStatus(long nodeId, int status, Long userId) {
         if (nodeId <= 0 || (status < 0 || status > 2)) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
@@ -417,8 +445,11 @@ public class LearningPathServiceImpl extends ServiceImpl<LearningPathMapper, Lea
         if (node == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "路线节点不存在");
         }
-        requireOwnedPath(node, userId);
-        // 置 2 时顺序校验：同路径更小 sequence 的节点必须全部已完成
+        LearningPath path = requireOwnedPath(node, userId);
+        if (!"active".equals(path.getStatus())) {
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "路线已归档，请刷新当前路线");
+        }
+        // 手动完成时先检查同路线的前置阶段。
         if (status == 2) {
             List<PathNode> siblings = pathNodeMapper.selectList(new QueryWrapper<PathNode>()
                     .eq("path_id", node.getPathId()).orderByAsc("sequence"));

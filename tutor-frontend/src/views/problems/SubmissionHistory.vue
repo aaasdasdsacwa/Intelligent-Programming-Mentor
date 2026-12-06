@@ -272,7 +272,8 @@ onActivated(() => {
                   <span class="testcase-time">{{ item.timeMs ?? '--' }} ms</span>
                 </div>
               </template>
-              <div class="testcase-io">
+              <el-text v-if="item.hidden" type="info">隐藏测试点，仅展示评测结果。</el-text>
+              <div v-else class="testcase-io">
                 <div class="io-col">
                   <div class="io-label">输入</div>
                   <pre class="io-pre">{{ item.input || '（无输入）' }}</pre>

@@ -50,20 +50,11 @@ Java Spring Boot Vue 3 Vite Docker
 
 🚀 核心技术亮点
 
-1. 🛡️ 工业级多语言安全判题沙箱 (Docker-Sandbox)
+1. 多语言 Docker 判题沙箱
 
-- 容器化物理安全隔离：基于 Docker-Java SDK 独立拉起微型 Linux 容器 [3.1.2]。通过配置 HostConfig
-  强制硬限制最大内存、单核 CPU，并完全封禁网络通信，防止外部网络攻击及挖矿、死循环脚本对宿主机的破坏。
-  第七阶段起时间与内存限制按题目下发（problem.time_limit_ms / memory_limit_mb，默认 5000ms / 128MB），
-  沙箱侧保留 64MB 内存下限——再低会让 C++/Go 的编译器被 OOM Kill，把编译问题误报成运行时异常。
-- WSL2 POSIX 路径映射适配：针对 Windows + WSL2 本地开发环境下的挂载阻碍，自主编写了物理路径转换机制，自动将带有盘符和反斜杠的
-  Windows 临时路径（如 D:\temp）重构清洗为符合 Linux 规范的绝对路径（如 /d/temp）并传入 Docker 绑定 [1]。
-- 流阻塞超时（TLE）底层突破：针对传统 OJ 利用 withStdIn() 在宿主机与容器套接字传输数据时发生的 TLE（运行超时）挂起 Bug：
-    - 避坑手段：关闭 Tty，并将容器默认常驻指令设置为 sleep 3600 [1, 2]。
-    - 管道重定向：评测时在容器内部执行： sh -c "g++ ... -o /app/Main && /app/Main <
-      /app/input.txt" 由容器内部系统底层执行输入重定向，当读取到文件末尾时自动触发物理
-      EOF（结束符）信号闭合流，将评测耗时由超时 5000ms
-      瞬间缩短到 20ms 以内 [1]！
+- 每次提交先编译或做语法检查，再用独立容器逐个运行测试点。编译阶段有独立的 30 秒时限和 512 MB 内存预算。每个测试点的默认运行时限为 5000 ms、内存限额为 128 MB。
+- 判题根据进程退出码、运行时限和标准输出区分编译错误、运行异常、超时与答案错误。容器禁网，运行阶段以只读方式挂载输入与编译产物。Windows 路径通过 Docker Desktop 的盘符挂载路径映射。
+- 公开样例用于对照输出。隐藏测试点在学生的提交明细中只显示结果和耗时。题目需要通过全部测试点才计为通过。
 
 2. 🤖 懒加载概念精讲与数据库缓存 (AI Lazy-Cache)
 
@@ -110,13 +101,13 @@ Java Spring Boot Vue 3 Vite Docker
 
 在判题详情工作台中，系统支持 5 种主流语言的动态高亮、自拟用例调试运行以及提交评测：
 
-| 编程语言           | 容器运行环境（Alpine 镜像）     | 容器内就地编译与执行 Pipeline 指令                                                        |
-| :------------- | :-------------------- | :---------------------------------------------------------------------------- |
-| **Java**       | `openjdk:17-alpine`   | `javac -encoding utf-8 /app/Main.java && java -cp /app Main < /app/input.txt` |
-| **Python**     | `python:3.10-alpine`  | `python3 /app/Main.py < /app/input.txt`                                       |
-| **C++**        | `frolvlad/alpine-gxx` | `g++ -O3 /app/Main.cpp -o /app/Main && /app/Main < /app/input.txt`            |
-| **Go**         | `golang:1.20-alpine`  | `go run /app/Main.go < /app/input.txt`                                        |
-| **JavaScript** | `node:18-alpine`      | `node /app/Main.js < /app/input.txt`                                          |
+| 编程语言 | 容器镜像 | 编译或语法检查 | 运行 |
+| --- | --- | --- | --- |
+| Java | `eclipse-temurin:17-jdk-alpine` | `javac` | `java` |
+| Python | `python:3.10-alpine` | `python3 -m py_compile` | `python3` |
+| C++ | `frolvlad/alpine-gxx` | `g++` | 执行编译产物 |
+| Go | `golang:1.20-alpine` | `go build` | 执行编译产物 |
+| JavaScript | `node:18-alpine` | `node --check` | `node` |
 
 ⚙️ 快速本地部署运行
 
@@ -126,7 +117,7 @@ Java Spring Boot Vue 3 Vite Docker
 - 配置 Docker Desktop 2375 端口： 点击设置图标 \rightarrow General \rightarrow 勾选 Expose
   daemon on tcp://localhost:2375 without TLS 并应用重启 [3.1.2]。
 - 预先拉取 5 种 Alpine 评测镜像（国内高速镜像加速开启状态下执行，用于实现秒级评测）：
-  docker pull openjdk:17-alpine
+  docker pull eclipse-temurin:17-jdk-alpine
   docker pull python:3.10-alpine
   docker pull frolvlad/alpine-gxx
   docker pull golang:1.20-alpine
@@ -157,8 +148,8 @@ Engine，在右侧黑色 JSON 配置中将 registry-mirrors 修改为国内目�
 3. 数据库初始化
 
 - 在您的 MySQL 中创建名为 smart_tutor 的数据库。
-- 依次执行项目后端 db/init_db.sql 中的 SQL 建表及数据初始化脚本，会自动为您注入基础测试题，并为
-  path_node 完成 detail 缓存列的建立。后续阶段脚本（db/phase2_tables.sql 起）以及 db/expand_coding_problems.sql 会把编程题扩充到 45 道并挂上知识点。
+- 新库按顺序执行 `db/init_db.sql`、`db/phase2_tables.sql` 至 `db/phase7_tables.sql`、`db/expand_coding_problems.sql` 和 `db/phase8_judge_and_strengthen.sql`。初始化后共有 45 道自带编程题，每题一个公开样例及两个隐藏测试点。
+- 已有阶段 7 的数据库只需执行 `db/phase8_judge_and_strengthen.sql`，再重启后端。初始化脚本会清空题库，仅用于新库；新增迁移允许重复执行。
 
 4. 启动后端项目
 

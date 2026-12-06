@@ -7,7 +7,7 @@ import com.tutor.smart.common.ResultUtils;
 import com.tutor.smart.model.dto.SubmitRequest;
 import com.tutor.smart.model.vo.JudgeRecordVO;
 import com.tutor.smart.model.vo.SubmitVO;
-import com.tutor.smart.sandbox.DockerSandboxImpl;
+import com.tutor.smart.sandbox.CodeSandbox;
 import com.tutor.smart.sandbox.model.ExecuteCodeRequest;
 import com.tutor.smart.sandbox.model.ExecuteCodeResponse;
 import com.tutor.smart.service.JudgeService;
@@ -35,16 +35,15 @@ public class JudgeController {
     @Autowired
     private JudgeService judgeService;
 
-    // 💡 注入已配置好的代码沙箱具体实现类
     @Autowired
-    private DockerSandboxImpl dockerSandbox;
+    private CodeSandbox codeSandbox;
 
     /**
      * 答题评测提交接口
      */
     @PostMapping("/submit")
     public BaseResponse<SubmitVO> submitCode(@RequestBody SubmitRequest submitRequest, HttpServletRequest request) {
-        if (submitRequest == null || submitRequest.getProblemId() == null) {
+        if (submitRequest == null || submitRequest.getProblemId() == null || StringUtils.isBlank(submitRequest.getCode())) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "提交参数不能为空");
         }
         SubmitVO submitVO = judgeService.submitAndJudge(submitRequest, request);
@@ -70,7 +69,7 @@ public class JudgeController {
         executeCodeRequest.setInputCase(runCodeRequest.getInput());
 
         // 2. 直接调用我们刚刚优化好、100% 畅通的 Docker 沙箱执行编译运行
-        ExecuteCodeResponse executeCodeResponse = dockerSandbox.executeCode(executeCodeRequest);
+        ExecuteCodeResponse executeCodeResponse = codeSandbox.executeCode(executeCodeRequest);
 
         return ResultUtils.success(executeCodeResponse);
     }

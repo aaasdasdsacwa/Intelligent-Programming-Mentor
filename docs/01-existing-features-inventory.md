@@ -99,8 +99,7 @@
 10. **`user_favorite` 刻意不加 `@TableLogic`（阶段 7 新增说明）**：该表有 `(user_id, target_type, target_id)` 唯一键，
     若取消收藏走逻辑删除，软删行会占着唯一键导致再次收藏撞 Duplicate entry。收藏是可反复开关的轻量数据，取消即物理删除才是正确语义，
     `is_deleted` 列仅为与其它表结构保持一致而保留。
-11. **单测试点题库（阶段 7 遗留）**：`judge_record` 已按多测试点建表（含 `testcase_no`/`testcase_total`），
-    但当前 `problem` 仍是单组 `input_case`/`output_case`，判题时固定写入 1 条明细。阶段 8 扩题库时改 `JudgeServiceImpl` 里那处循环即可。
+11. **单测试点题库（验收修复）**：`problem` 保留公开样例，`problem_test_case` 保存隐藏测试点。`JudgeServiceImpl` 逐测试点写入明细，学生只能读取隐藏测试点的结果和耗时。
 
 ## 7. 使用约定
 

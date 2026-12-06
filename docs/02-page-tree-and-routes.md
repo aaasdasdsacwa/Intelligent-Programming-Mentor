@@ -8,7 +8,7 @@
 |---|---|---|---|---|---|
 | — | 登录/注册 | `/login` | `login/Index.vue` | 保留 | 已上线 |
 | 学习首页 | 学习首页 | `/workspace/home` | `home/Index.vue` | 已实现 | 阶段 2 ✅ |
-| 学习路线 | 学习路线 | `/workspace/roadmap` | `roadmap/Index.vue` | 已实现 | 已上线（阶段 4 升级 ✅：动态路线/调整记录/进度） |
+| 学习路线 | 学习路线 | `/workspace/roadmap` | `roadmap/Index.vue` | 已实现 | 模板覆盖所选语言的各主题，先修节点排在前。路线卡片直达知识点详情及专项练习。 |
 | 能力中心 | 能力画像 | `/workspace/ability/profile` | `ability/AbilityProfile.vue` | 已实现 | 阶段 2 ✅ |
 | 能力中心 | 知识点掌握度 | `/workspace/ability/mastery` | `ability/KnowledgeMastery.vue` | 已实现 | 阶段 3 ✅ |
 | 能力中心 | 能力评估 | `/workspace/ability/assessment` | `ability/Assessment.vue` | 已实现 | 阶段 2 ✅ |
