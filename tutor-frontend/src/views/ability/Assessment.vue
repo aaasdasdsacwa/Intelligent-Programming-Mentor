@@ -72,7 +72,7 @@ const handleSaved = () => startAssessment()
 const handleFinished = () => {
   step.value = 3
 }
-const handleReset = () => {
+const returnToProfile = () => {
   recordId.value = null
   step.value = 1
 }
@@ -116,7 +116,13 @@ onActivated(() => {
     </div>
 
     <ProfileFormStep v-else-if="step === 1" @saved="handleSaved" />
-    <QuizStep v-else-if="step === 2" :record-id="recordId" @finished="handleFinished" @reset="handleReset" />
+    <QuizStep
+        v-else-if="step === 2"
+        :record-id="recordId"
+        @finished="handleFinished"
+        @reset="returnToProfile"
+        @exit="returnToProfile"
+    />
     <ResultStep v-else-if="step === 3" :record-id="recordId" />
   </div>
 </template>

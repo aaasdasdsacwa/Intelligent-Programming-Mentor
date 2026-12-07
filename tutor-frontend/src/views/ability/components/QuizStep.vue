@@ -1,12 +1,12 @@
 <script setup>
 import { ref, computed, onMounted, onActivated } from 'vue'
 import axios from 'axios'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 
 const props = defineProps({
   recordId: { type: [Number, String], required: true }
 })
-const emit = defineEmits(['finished', 'reset'])
+const emit = defineEmits(['finished', 'reset', 'exit'])
 
 const question = ref(null)
 const answer = ref('')
@@ -92,6 +92,21 @@ const canSubmit = () => {
   return answer.value !== ''
 }
 
+const handleExit = async () => {
+  if (!feedback.value && canSubmit()) {
+    try {
+      await ElMessageBox.confirm('本题答案尚未提交。返回后可以继续已提交的测评进度。', '退出能力测评', {
+        confirmButtonText: '返回学习信息',
+        cancelButtonText: '继续答题',
+        type: 'warning'
+      })
+    } catch {
+      return
+    }
+  }
+  emit('exit')
+}
+
 // 判断题的正确答案展示为 正确/错误 而非 T/F
 const displayCorrectAnswer = computed(() => {
   if (!feedback.value) return ''
@@ -161,8 +176,9 @@ defineExpose({ fetchNext })
           />
         </div>
 
-        <!-- 作答按钮 / 下一题 -->
+        <!-- 测评操作 -->
         <div class="question-actions">
+          <el-button :disabled="submitting" @click="handleExit">退出能力测评</el-button>
           <el-button
               v-if="!feedback"
               type="primary"
@@ -273,7 +289,13 @@ defineExpose({ fetchNext })
 .question-actions {
   margin-top: 20px;
   display: flex;
-  justify-content: flex-end;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.question-actions :deep(.el-button + .el-button) {
+  margin-left: 0;
 }
 
 .feedback-alert {
