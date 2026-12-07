@@ -9,6 +9,8 @@ import java.util.List;
 @Data
 public class StrengthenSubmitRequest {
 
+    private Long batchId;
+
     private List<Item> questions;
 
     @Data

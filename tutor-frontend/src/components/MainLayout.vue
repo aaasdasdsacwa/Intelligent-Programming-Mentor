@@ -1,358 +1,349 @@
 <script setup>
-import { ref, onMounted, onBeforeUnmount, computed, watch } from 'vue'
-import { useRouter, useRoute } from 'vue-router'
-import { User, SwitchButton, Cpu } from '@element-plus/icons-vue'
-import axios from 'axios'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import {
+  Aim, ChatDotRound, Compass, DataAnalysis, HomeFilled, Menu as MenuIcon,
+  Monitor, Reading, SwitchButton, User
+} from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
-import AiAssistant from './AiAssistant.vue' // 引入 AI 问答组件
+import axios from 'axios'
+import AiAssistant from './AiAssistant.vue'
 
 const router = useRouter()
 const route = useRoute()
 const currentUser = ref(null)
+const unreadCount = ref(0)
+const navOpen = ref(false)
+const menu = ref(null)
+const content = ref(null)
+let unreadTimer
 
-// 动态绑定高亮：参数路由/隐藏路由通过 meta.activeMenu 正确高亮
+const links = [
+  { path: '/workspace/home', label: '学习首页', icon: HomeFilled },
+  { path: '/workspace/roadmap', label: '学习路线', icon: Compass }
+]
+
+const groups = [
+  { key: 'ability', label: '能力中心', icon: DataAnalysis, pages: [
+    ['profile', '能力画像'], ['mastery', '知识点掌握度'], ['assessment', '能力评估']
+  ] },
+  { key: 'study', label: '学习中心', icon: Reading, pages: [
+    ['knowledge', '知识体系'], ['courses', '课程中心']
+  ] },
+  { key: 'practice', label: '智能练习', icon: Aim, pages: [
+    ['recommend', '推荐练习'], ['problems', '题库中心'], ['wrong', '错题本'], ['strengthen', '强化训练']
+  ] },
+  { key: 'coding', label: '编程实践', icon: Monitor, pages: [
+    ['problems', '编程题'], ['submissions', '提交记录']
+  ] },
+  { key: 'assistant', label: 'AI 助手', icon: ChatDotRound, pages: [
+    ['tutor', 'AI 导师'], ['analysis', '代码分析'], ['report', '学习报告']
+  ] }
+]
+
 const activeMenu = computed(() => route.meta.activeMenu || route.path)
+const activeGroup = computed(() => groups.find(group => activeMenu.value.startsWith('/workspace/' + group.key + '/'))?.key)
+const userName = computed(() => currentUser.value?.nickname || currentUser.value?.username || '')
+const pageTitle = computed(() => route.meta.title || '学习工作台')
 
-const fetchUser = async () => {
+async function fetchUser() {
   try {
     const res = await axios.get('/api/user/get/login')
-    if (res.data.code === 0) {
-      currentUser.value = res.data.data
-    } else {
-      router.push('/login')
-    }
-  } catch (err) {
+    if (res.data.code === 0) currentUser.value = res.data.data
+    else router.push('/login')
+  } catch {
     router.push('/login')
   }
 }
 
-// 退出登录
-const handleLogout = async () => {
-  // 结算学习会话（fire-and-forget，失败静默）
+async function fetchUnread() {
+  try {
+    const res = await axios.get('/api/notification/unread/count')
+    if (res.data.code === 0) unreadCount.value = res.data.data || 0
+  } catch {
+    // 通知刷新失败不阻断页面。
+  }
+}
+
+async function handleLogout() {
   axios.post('/api/session/end').catch(() => {})
   try {
     const res = await axios.post('/api/user/logout')
     if (res.data.code === 0) {
-      ElMessage.success('已安全退出登录')
+      ElMessage.success('已退出登录')
       localStorage.removeItem('cached_path')
       localStorage.removeItem('cached_nodes')
       router.push('/login')
     }
-  } catch (err) {
+  } catch {
     router.push('/login')
   }
 }
 
-// 阶段7：站内通知未读角标
-const unreadCount = ref(0)
-let unreadTimer = null
-
-const fetchUnread = async () => {
-  try {
-    const res = await axios.get('/api/notification/unread/count')
-    if (res.data.code === 0) unreadCount.value = res.data.data || 0
-  } catch (err) {
-    // 角标查询失败不打扰用户
-  }
-}
-
-// 从个人中心离开时通常已经读过通知了，切页时顺手同步一次角标
-watch(() => route.path, fetchUnread)
+watch(() => route.fullPath, async () => {
+  navOpen.value = false
+  fetchUnread()
+  await nextTick()
+  if (content.value) content.value.scrollTop = 0
+  if (activeGroup.value) menu.value?.open(activeGroup.value)
+})
 
 onMounted(() => {
   fetchUser()
   fetchUnread()
-  unreadTimer = setInterval(fetchUnread, 60000)
+  unreadTimer = setInterval(fetchUnread, 60_000)
 })
 
-onBeforeUnmount(() => {
-  if (unreadTimer) clearInterval(unreadTimer)
-})
+onBeforeUnmount(() => clearInterval(unreadTimer))
 </script>
 
 <template>
-  <el-container class="global-layout-container">
-    <!-- 左侧高科技导航边栏 -->
-    <el-aside width="240px" class="layout-sidebar">
-      <div class="sidebar-brand-logo">
-        <el-icon class="logo-icon"><Cpu /></el-icon>
-        <span class="logo-text">智能编程导师</span>
-      </div>
+  <div class="workspace-shell" @keydown.esc="navOpen = false">
+    <button v-if="navOpen" class="nav-backdrop" type="button" aria-label="关闭导航" @click="navOpen = false"></button>
+    <aside id="workspace-navigation" class="workspace-sidebar" :class="{ 'workspace-sidebar--open': navOpen }">
+      <RouterLink to="/workspace/home" class="workspace-brand" @click="navOpen = false">
+        <span class="brand-mark" aria-hidden="true">&lt;/&gt;</span>
+        <span class="brand-copy">
+          <strong>智能编程导师</strong>
+          <small>学习工作台</small>
+        </span>
+      </RouterLink>
 
-      <el-menu
-          :default-active="activeMenu"
-          class="sidebar-menu"
-          background-color="#0f172a"
-          text-color="#94a3b8"
-          active-text-color="#3b82f6"
-          unique-opened
-          router
-      >
-        <el-menu-item index="/workspace/home">
-          <el-icon><HomeFilled /></el-icon>
-          <span>学习首页</span>
-        </el-menu-item>
+      <nav aria-label="工作台导航" class="sidebar-nav">
+        <el-menu ref="menu" class="sidebar-menu" :default-active="activeMenu"
+                 :default-openeds="activeGroup ? [activeGroup] : []" unique-opened router
+                 @select="navOpen = false">
+          <el-menu-item v-for="item in links" :key="item.path" :index="item.path">
+            <el-icon><component :is="item.icon" /></el-icon>
+            <span>{{ item.label }}</span>
+          </el-menu-item>
 
-        <el-menu-item index="/workspace/roadmap">
-          <el-icon><Compass /></el-icon>
-          <span>学习路线</span>
-        </el-menu-item>
+          <el-sub-menu v-for="group in groups" :key="group.key" :index="group.key">
+            <template #title>
+              <el-icon><component :is="group.icon" /></el-icon>
+              <span>{{ group.label }}</span>
+            </template>
+            <el-menu-item v-for="[path, label] in group.pages" :key="path"
+                          :index="'/workspace/' + group.key + '/' + path">
+              {{ label }}
+            </el-menu-item>
+          </el-sub-menu>
 
-        <!-- 注意：el-sub-menu 的 index 必须是非路由字符串，否则 router 模式点击分组头会触发导航 -->
-        <el-sub-menu index="ability">
-          <template #title>
-            <el-icon><DataAnalysis /></el-icon>
-            <span>能力中心</span>
-          </template>
-          <el-menu-item index="/workspace/ability/profile">
-            <el-icon><PieChart /></el-icon>
-            <span>能力画像</span>
+          <el-menu-item index="/workspace/profile">
+            <el-icon><User /></el-icon>
+            <span>个人中心</span>
+            <el-badge v-if="unreadCount > 0" :value="unreadCount" :max="99" class="menu-badge" />
           </el-menu-item>
-          <el-menu-item index="/workspace/ability/mastery">
-            <el-icon><Histogram /></el-icon>
-            <span>知识点掌握度</span>
-          </el-menu-item>
-          <el-menu-item index="/workspace/ability/assessment">
-            <el-icon><EditPen /></el-icon>
-            <span>能力评估</span>
-          </el-menu-item>
-        </el-sub-menu>
+        </el-menu>
+      </nav>
+    </aside>
 
-        <el-sub-menu index="study">
-          <template #title>
-            <el-icon><Reading /></el-icon>
-            <span>学习中心</span>
-          </template>
-          <el-menu-item index="/workspace/study/knowledge">
-            <el-icon><Files /></el-icon>
-            <span>知识体系</span>
-          </el-menu-item>
-          <el-menu-item index="/workspace/study/courses">
-            <el-icon><Notebook /></el-icon>
-            <span>课程中心</span>
-          </el-menu-item>
-        </el-sub-menu>
-
-        <el-sub-menu index="practice">
-          <template #title>
-            <el-icon><EditPen /></el-icon>
-            <span>智能练习</span>
-          </template>
-          <el-menu-item index="/workspace/practice/recommend">
-            <el-icon><MagicStick /></el-icon>
-            <span>推荐练习</span>
-          </el-menu-item>
-          <el-menu-item index="/workspace/practice/problems">
-            <el-icon><Document /></el-icon>
-            <span>题库中心</span>
-          </el-menu-item>
-          <el-menu-item index="/workspace/practice/wrong">
-            <el-icon><CircleClose /></el-icon>
-            <span>错题本</span>
-          </el-menu-item>
-          <el-menu-item index="/workspace/practice/strengthen">
-            <el-icon><Aim /></el-icon>
-            <span>强化训练</span>
-          </el-menu-item>
-        </el-sub-menu>
-
-        <el-sub-menu index="coding">
-          <template #title>
-            <el-icon><Monitor /></el-icon>
-            <span>编程实践</span>
-          </template>
-          <el-menu-item index="/workspace/coding/problems">
-            <el-icon><DocumentCopy /></el-icon>
-            <span>编程题</span>
-          </el-menu-item>
-          <el-menu-item index="/workspace/coding/submissions">
-            <el-icon><Clock /></el-icon>
-            <span>提交记录</span>
-          </el-menu-item>
-        </el-sub-menu>
-
-        <el-sub-menu index="assistant">
-          <template #title>
-            <el-icon><ChatDotRound /></el-icon>
-            <span>AI 助手</span>
-          </template>
-          <el-menu-item index="/workspace/assistant/tutor">
-            <el-icon><ChatLineRound /></el-icon>
-            <span>AI 导师</span>
-          </el-menu-item>
-          <el-menu-item index="/workspace/assistant/analysis">
-            <el-icon><DataLine /></el-icon>
-            <span>代码分析</span>
-          </el-menu-item>
-          <el-menu-item index="/workspace/assistant/report">
-            <el-icon><TrendCharts /></el-icon>
-            <span>学习报告</span>
-          </el-menu-item>
-        </el-sub-menu>
-
-        <el-menu-item index="/workspace/profile">
-          <el-icon><User /></el-icon>
-          <span>个人中心</span>
-          <el-badge
-              v-if="unreadCount > 0"
-              :value="unreadCount"
-              :max="99"
-              class="menu-badge" />
-        </el-menu-item>
-      </el-menu>
-    </el-aside>
-
-    <!-- 右侧内容与顶部信息栏 -->
-    <el-container class="layout-main-section">
-      <!-- 顶部 Header 用户状态栏 -->
-      <el-header class="layout-header">
-        <div class="header-left-title">
-          <span>{{ route.meta.title || '智能编程导师' }}</span>
+    <div class="workspace-main">
+      <header class="workspace-header">
+        <div class="header-heading">
+          <button type="button" class="nav-toggle" aria-label="打开导航"
+                  :aria-expanded="navOpen" aria-controls="workspace-navigation" @click="navOpen = !navOpen">
+            <el-icon><MenuIcon /></el-icon>
+          </button>
+          <h1>{{ pageTitle }}</h1>
         </div>
 
-        <div class="header-right-user" v-if="currentUser">
-          <!-- 用户名 -->
-          <div class="user-info-chip">
-            <el-icon class="user-icon"><User /></el-icon>
-            <span class="nickname">{{ currentUser.nickname || currentUser.username }}</span>
-          </div>
-
-          <el-divider direction="vertical" />
-
-          <!-- 退出登录 -->
-          <el-button
-              type="danger"
-              link
-              :icon="SwitchButton"
-              class="logout-link-btn"
-              @click="handleLogout"
-          >
-            退出
-          </el-button>
+        <div v-if="currentUser" class="header-actions">
+          <RouterLink to="/workspace/profile" class="account-link" aria-label="个人中心">
+            <el-avatar :size="32" :src="currentUser.avatar || undefined" class="account-avatar">
+              {{ userName.slice(0, 1) || '学' }}
+            </el-avatar>
+            <span class="account-name" :title="userName">{{ userName }}</span>
+          </RouterLink>
+          <button type="button" class="logout-button" @click="handleLogout">
+            <el-icon><SwitchButton /></el-icon>
+            <span>退出</span>
+          </button>
         </div>
-      </el-header>
+      </header>
 
-      <!-- 子路由渲染区（开启 keep-alive 页面状态驻存） -->
-      <el-main class="layout-content-viewer">
-        <router-view v-slot="{ Component }">
-          <keep-alive>
-            <component :is="Component" :key="$route.fullPath" />
-          </keep-alive>
-        </router-view>
-      </el-main>
-    </el-container>
+      <main ref="content" class="layout-content-viewer">
+        <div class="workspace-view">
+          <router-view v-slot="{ Component }">
+            <keep-alive>
+              <component :is="Component" :key="route.fullPath" />
+            </keep-alive>
+          </router-view>
+        </div>
+      </main>
+    </div>
 
-    <!-- 全局挂载：AI 编程答疑助手悬浮窗 -->
     <AiAssistant />
-  </el-container>
+  </div>
 </template>
 
 <style scoped>
-.global-layout-container {
+.workspace-shell {
+  display: grid;
+  grid-template-columns: 224px minmax(0, 1fr);
   height: 100vh;
-  width: 100vw;
+  height: 100dvh;
   overflow: hidden;
-  background-color: #f8fafc;
+  background: var(--tutor-paper);
 }
 
-/* 侧边栏样式 */
-.layout-sidebar {
-  background-color: #0f172a;
+.workspace-sidebar {
   display: flex;
   flex-direction: column;
-  border-right: 1px solid #1e293b;
+  min-height: 0;
+  border-right: 1px solid var(--tutor-border);
+  background: var(--tutor-surface);
 }
 
-.sidebar-brand-logo {
-  height: 64px;
+.workspace-brand {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 0 24px;
-  border-bottom: 1px solid #1e293b;
+  gap: 11px;
+  margin: 0 12px;
+  min-height: 76px;
+  padding: 0 11px;
+  color: var(--tutor-ink);
+  text-decoration: none;
 }
 
-.logo-icon {
-  font-size: 22px;
-  color: #3b82f6;
+.brand-mark {
+  display: grid;
+  place-items: center;
+  flex: 0 0 39px;
+  height: 39px;
+  border-radius: 11px;
+  background: var(--tutor-navy);
+  color: #ffffff;
+  font: 700 13px var(--tutor-mono);
 }
 
-.logo-text {
-  font-weight: bold;
-  font-size: 16px;
-  color: #fff;
-  letter-spacing: 0.5px;
+.brand-copy { display: grid; gap: 2px; }
+.brand-copy strong { font-size: 15px; white-space: nowrap; }
+.brand-copy small { color: var(--tutor-muted); font-size: 11px; }
+
+.sidebar-nav {
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px 12px 24px;
+  scrollbar-width: thin;
 }
 
 .sidebar-menu {
-  border-right: none;
-  padding-top: 10px;
-  flex: 1;
-  overflow-y: auto;
+  --el-menu-bg-color: transparent;
+  --el-menu-hover-bg-color: #f1f5fb;
+  --el-menu-text-color: var(--tutor-muted);
+  --el-menu-active-color: var(--tutor-primary);
+  --el-menu-item-height: 44px;
+  --el-menu-sub-item-height: 38px;
+  --el-menu-base-level-padding: 12px;
+  --el-menu-level-padding: 19px;
+  border-right: 0;
 }
 
-/* 未读角标：菜单项内靠右贴边，避免把文字挤开 */
-.menu-badge {
-  margin-left: auto;
-  margin-right: 6px;
+.sidebar-menu :deep(.el-menu-item),
+.sidebar-menu :deep(.el-sub-menu__title) {
+  gap: 4px;
+  border-radius: 8px;
+  margin-block: 2px;
 }
 
-:deep(.el-menu-item.is-active) {
-  background-color: #1e293b !important;
-  border-left: 4px solid #3b82f6;
-  font-weight: bold;
+.sidebar-menu :deep(.el-menu-item.is-active) {
+  background: var(--tutor-primary-soft);
+  font-weight: 700;
 }
 
-.layout-main-section {
+.sidebar-menu :deep(.el-sub-menu.is-active > .el-sub-menu__title) {
+  color: var(--tutor-primary);
+}
+
+.menu-badge { margin-left: auto; }
+
+.workspace-main {
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: var(--tutor-header-height) minmax(0, 1fr);
+}
+
+.workspace-header {
   display: flex;
-  flex-direction: column;
-}
-
-.layout-header {
-  height: 64px;
-  background-color: #fff;
-  border-bottom: 1px solid #e2e8f0;
-  display: flex;
+  align-items: center;
   justify-content: space-between;
-  align-items: center;
-  padding: 0 24px;
-}
-
-.header-left-title {
-  font-size: 16px;
-  font-weight: bold;
-  color: #0f172a;
-}
-
-.header-right-user {
-  display: flex;
-  align-items: center;
   gap: 12px;
+  padding-inline: var(--tutor-page-pad);
+  background: var(--tutor-surface);
+  border-bottom: 1px solid var(--tutor-border);
 }
 
-.user-info-chip {
+.header-heading, .header-actions, .account-link, .logout-button {
   display: flex;
   align-items: center;
-  gap: 6px;
-  font-size: 14px;
-  color: #475569;
+  min-width: 0;
 }
 
-.user-icon {
-  color: #64748b;
+.header-heading { gap: 12px; }
+.header-heading h1 { margin: 0; font-size: 17px; font-weight: 700; white-space: nowrap; }
+.header-actions { gap: 14px; }
+
+.account-link {
+  gap: 8px;
+  color: var(--tutor-ink);
+  text-decoration: none;
+  font-size: 13px;
+  border-radius: 6px;
 }
 
-.nickname {
-  font-weight: 500;
+.account-avatar {
+  flex: 0 0 auto;
+  background: var(--tutor-primary-soft);
+  color: var(--tutor-primary);
+  font-weight: 700;
 }
 
-.logout-link-btn {
-  font-size: 13.5px;
+.account-name { max-width: 15ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.logout-button, .nav-toggle {
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--tutor-muted);
+  cursor: pointer;
 }
 
-.layout-content-viewer {
-  flex: 1;
-  overflow-y: auto;
-  padding: 0;
+.logout-button { gap: 6px; padding: 8px 9px; white-space: nowrap; font-size: 13px; }
+.logout-button:hover, .nav-toggle:hover { background: var(--tutor-primary-soft); color: var(--tutor-primary); }
+.logout-button .el-icon { font-size: 16px; }
+
+.nav-toggle { display: none; width: 38px; height: 38px; place-items: center; font-size: 20px; }
+.nav-backdrop { display: none; }
+.layout-content-viewer { min-width: 0; overflow: auto; overscroll-behavior: contain; }
+.workspace-view { max-width: 1600px; min-height: 100%; margin: 0 auto; }
+
+@media (max-width: 820px) {
+  .workspace-shell { grid-template-columns: minmax(0, 1fr); }
+  .workspace-sidebar {
+    display: none;
+    position: fixed;
+    inset: 0 auto 0 0;
+    width: min(260px, calc(100vw - 56px));
+    z-index: 1600;
+  }
+  .workspace-sidebar--open { display: flex; }
+  .nav-toggle { display: grid; }
+  .nav-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 1599;
+    border: 0;
+    background: rgb(16 38 64 / 46%);
+  }
+}
+
+@media (max-width: 480px) {
+  .header-heading h1 { font-size: 16px; }
+  .header-actions { gap: 6px; }
+  .account-name { display: none; }
+  .workspace-header { gap: 4px; }
 }
 </style>

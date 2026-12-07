@@ -8,6 +8,7 @@ import com.tutor.smart.common.ErrorCode;
 import com.tutor.smart.mapper.LearningPathMapper;
 import com.tutor.smart.mapper.PathNodeMapper;
 import com.tutor.smart.mapper.ProblemKnowledgeMapper;
+import com.tutor.smart.mapper.ProblemTestCaseMapper;
 import com.tutor.smart.mapper.CodeSubmissionMapper; // 💡 引入我们新写的持久层 Mapper
 import com.tutor.smart.mapper.JudgeRecordMapper;
 import com.tutor.smart.model.dto.SubmitQueryRequest; // 💡 引入分页 DTO
@@ -16,12 +17,14 @@ import com.tutor.smart.model.entity.LearningPath;
 import com.tutor.smart.model.entity.PathNode;
 import com.tutor.smart.model.entity.Problem;
 import com.tutor.smart.model.entity.ProblemKnowledge;
+import com.tutor.smart.model.entity.ProblemTestCase;
 import com.tutor.smart.model.entity.CodeSubmission; // 💡 引入提交历史实体
 import com.tutor.smart.model.entity.JudgeRecord;
 import com.tutor.smart.model.vo.JudgeRecordVO;
 import com.tutor.smart.model.vo.SubmitVO;
 import com.tutor.smart.model.vo.UserVO;
 import com.tutor.smart.sandbox.CodeSandbox;
+import com.tutor.smart.sandbox.model.ExecuteCodeBatchResponse;
 import com.tutor.smart.sandbox.model.ExecuteCodeRequest;
 import com.tutor.smart.sandbox.model.ExecuteCodeResponse;
 import com.tutor.smart.service.JudgeService;
@@ -42,6 +45,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * 判题核心服务实现类（全面集成历史数据持久化与分页大屏）
@@ -93,6 +97,9 @@ public class JudgeServiceImpl implements JudgeService {
     private ProblemKnowledgeMapper problemKnowledgeMapper;
 
     @Autowired
+    private ProblemTestCaseMapper problemTestCaseMapper;
+
+    @Autowired
     private WrongBookService wrongBookService;
 
     @Autowired
@@ -108,83 +115,43 @@ public class JudgeServiceImpl implements JudgeService {
             throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "题目不存在");
         }
 
-        // 2. 构造请求，调用安全代码沙箱进行执行（阶段7：时间/内存限制随题目下发，不再由沙箱硬编码）
+        List<ProblemTestCase> hiddenCases = problemTestCaseMapper.selectList(
+                new QueryWrapper<ProblemTestCase>().eq("problem_id", problem.getId()).orderByAsc("case_order"));
+        List<TestCase> testCases = new ArrayList<>();
+        testCases.add(new TestCase(problem.getInputCase(), problem.getOutputCase(), false));
+        for (ProblemTestCase hidden : hiddenCases) {
+            testCases.add(new TestCase(hidden.getInputCase(), hidden.getExpectedOutput(), true));
+        }
         ExecuteCodeRequest sandboxRequest = ExecuteCodeRequest.builder()
                 .code(submitRequest.getCode())
-                .inputCase(problem.getInputCase())
                 .language(submitRequest.getLanguage())
                 .timeLimitMs(problem.getTimeLimitMs())
                 .memoryLimitMb(problem.getMemoryLimitMb())
                 .build();
+        ExecuteCodeBatchResponse sandboxBatch = codeSandbox.executeCases(sandboxRequest,
+                testCases.stream().map(TestCase::input).toList());
+        List<JudgeRecord> judgeRecords = evaluateCases(testCases, sandboxBatch);
+        SubmitVO submitVO = summarize(problem, testCases.size(), sandboxBatch.compileError(), judgeRecords);
 
-        log.info("开始调用沙箱编译运行用户代码... problemId: {}", problem.getId());
-        ExecuteCodeResponse sandboxResponse = codeSandbox.executeCode(sandboxRequest);
-        log.info("沙箱运行结束，状态码: {}", sandboxResponse.getStatus());
-
-        // 3. 构建返回实体
-        SubmitVO submitVO = new SubmitVO();
-        submitVO.setStatus(sandboxResponse.getStatus());
-        submitVO.setOutput(sandboxResponse.getOutput());
-        submitVO.setExpectedOutput(problem.getOutputCase());
-        submitVO.setErrorMsg(sandboxResponse.getErrorMsg());
-        submitVO.setRunTime(sandboxResponse.getRunTime());
-        submitVO.setNodeUpdated(false);
-
-        // 4. 比对结果（如果沙箱自身运行无异常，状态为 0 开启比对）
-        if (sandboxResponse.getStatus() == 0) {
-            String actualOutput = sandboxResponse.getOutput();
-            String expectedOutput = problem.getOutputCase();
-
-            // 健壮性比对：标准输出/期望输出都可能为空串；统一换行后再比
-            String actualClean = StringUtils.defaultString(actualOutput).trim().replace("\r\n", "\n");
-            String expectedClean = StringUtils.defaultString(expectedOutput).trim().replace("\r\n", "\n");
-
-            if (actualClean.equals(expectedClean)) {
-                submitVO.setStatus(0); // 0 - AC 通过
-                log.info("用户代码评测通过 (Accepted)！");
-
-                // 5. 核心探针：尝试更新用户的路线图节点进度
-                tryUpdateUserProgress(loginUser.getId(), resolvePointIds(problem.getId()), problem.getTags(), submitVO);
-
-            } else {
-                submitVO.setStatus(1); // 1 - WA 答案错误
-                log.info("用户代码评测未通过 (Wrong Answer)！");
-            }
+        List<Long> pointIds = resolvePointIds(problem.getId());
+        if (submitVO.getStatus() == 0) {
+            tryUpdateUserProgress(loginUser.getId(), pointIds, problem.getTags(), submitVO);
         }
 
-        // 🌟 核心升级：将每一次的代码评测结果，持久化写入数据库中进行落盘存档 [2]
         CodeSubmission codeSubmission = new CodeSubmission();
         codeSubmission.setUserId(loginUser.getId());
-        codeSubmission.setProblemId(submitRequest.getProblemId());
+        codeSubmission.setProblemId(problem.getId());
         codeSubmission.setLanguage(submitRequest.getLanguage());
         codeSubmission.setCode(submitRequest.getCode());
-        codeSubmission.setStatus(submitVO.getStatus()); // 对应 AC、WA、CE、RE 等状态
+        codeSubmission.setStatus(submitVO.getStatus());
         codeSubmission.setErrorMsg(submitVO.getErrorMsg());
         codeSubmission.setRunTime(submitVO.getRunTime());
-
-        codeSubmissionMapper.insert(codeSubmission); // 数据库新增提交历史记录 [2]
-        log.info("💾 数据落盘：成功将本次提交记录持久化至数据库，提交 ID: {}", codeSubmission.getId());
+        codeSubmissionMapper.insert(codeSubmission);
         submitVO.setId(codeSubmission.getId());
-        submitVO.setTimeLimitMs(problem.getTimeLimitMs());
-        submitVO.setMemoryLimitMb(problem.getMemoryLimitMb());
 
-        // 阶段7：判题明细落 judge_record。当前题库每题单测试点，故固定写入 1 条；
-        // 表结构已按多测试点设计，阶段8 扩题库时只需在此处改为循环。
-        try {
-            JudgeRecord judgeRecord = new JudgeRecord();
+        for (JudgeRecord judgeRecord : judgeRecords) {
             judgeRecord.setSubmissionId(codeSubmission.getId());
-            judgeRecord.setTestcaseNo(1);
-            judgeRecord.setTestcaseTotal(1);
-            judgeRecord.setInput(problem.getInputCase());
-            judgeRecord.setExpected(problem.getOutputCase());
-            judgeRecord.setActual(sandboxResponse.getOutput());
-            judgeRecord.setStatus(submitVO.getStatus());
-            judgeRecord.setErrorMsg(submitVO.getErrorMsg());
-            judgeRecord.setTimeMs(submitVO.getRunTime());
-            judgeRecord.setMemoryKb(sandboxResponse.getRunMemory() == null ? null : sandboxResponse.getRunMemory() / 1024);
             judgeRecordMapper.insert(judgeRecord);
-        } catch (Exception e) {
-            log.error("判题明细落库失败（不阻断判题结果）, submissionId: {}", codeSubmission.getId(), e);
         }
 
         // 阶段5 钩子（全部 try/catch 兜底，绝不阻断判题结果返回）
@@ -213,7 +180,6 @@ public class JudgeServiceImpl implements JudgeService {
         }
 
         // 5.3 题目-知识点归因 + 行为记录 + 掌握度行为重算（AC/WA 均参与）
-        List<Long> pointIds = resolvePointIds(problem.getId());
         String resultText = switch (submitVO.getStatus()) {
             case 0 -> "AC";
             case 1 -> "WA";
@@ -244,7 +210,7 @@ public class JudgeServiceImpl implements JudgeService {
                 notificationService.push(loginUser.getId(), NotificationService.TYPE_ACHIEVEMENT,
                         "首次通过：" + problem.getTitle(),
                         "你已首次通过该题（" + submitRequest.getLanguage() + "），继续保持节奏。",
-                        "/workspace/problems/" + problem.getId());
+                        "/problems/" + problem.getId());
             }
             if (Boolean.TRUE.equals(submitVO.getNodeUpdated())) {
                 notificationService.push(loginUser.getId(), NotificationService.TYPE_LEARNING,
@@ -257,6 +223,71 @@ public class JudgeServiceImpl implements JudgeService {
         }
 
         return submitVO;
+    }
+
+    private List<JudgeRecord> evaluateCases(List<TestCase> cases, ExecuteCodeBatchResponse batch) {
+        if (batch.compileError() != null) {
+            return List.of();
+        }
+        List<JudgeRecord> records = new ArrayList<>(cases.size());
+        for (int i = 0; i < cases.size(); i++) {
+            TestCase test = cases.get(i);
+            ExecuteCodeResponse run = batch.results().get(i);
+            int status = run.getStatus();
+            if (status == 0 && !normalizedOutput(run.getOutput()).equals(normalizedOutput(test.expected()))) {
+                status = 1;
+            }
+
+            JudgeRecord record = new JudgeRecord();
+            record.setTestcaseNo(i + 1);
+            record.setTestcaseTotal(cases.size());
+            record.setHidden(test.hidden());
+            record.setInput(test.input());
+            record.setExpected(test.expected());
+            record.setActual(StringUtils.abbreviate(run.getOutput(), 16_000));
+            record.setStatus(status);
+            record.setErrorMsg(run.getErrorMsg());
+            record.setTimeMs(run.getRunTime());
+            record.setMemoryKb(run.getRunMemory() == null ? null : run.getRunMemory() / 1024);
+            records.add(record);
+        }
+        return records;
+    }
+
+    private SubmitVO summarize(Problem problem, int total, ExecuteCodeResponse compileError, List<JudgeRecord> records) {
+        SubmitVO result = new SubmitVO();
+        result.setProblemId(problem.getId());
+        result.setTimeLimitMs(problem.getTimeLimitMs());
+        result.setMemoryLimitMb(problem.getMemoryLimitMb());
+        result.setNodeUpdated(false);
+        result.setTestcaseTotal(total);
+        result.setTestcasePassed((int) records.stream().filter(record -> record.getStatus() == 0).count());
+        if (compileError != null) {
+            result.setStatus(compileError.getStatus());
+            result.setErrorMsg(compileError.getErrorMsg());
+            return result;
+        }
+
+        JudgeRecord sample = records.get(0);
+        result.setOutput(sample.getActual());
+        result.setExpectedOutput(sample.getExpected());
+        result.setRunTime(records.stream().map(JudgeRecord::getTimeMs).filter(Objects::nonNull)
+                .max(Long::compareTo).orElse(null));
+        JudgeRecord failed = records.stream().filter(record -> record.getStatus() != 0).findFirst().orElse(null);
+        result.setStatus(failed == null ? 0 : failed.getStatus());
+        if (failed != null) {
+            result.setErrorMsg(Boolean.TRUE.equals(failed.getHidden())
+                    ? "隐藏测试点 #" + failed.getTestcaseNo() + "：" + STATUS_TEXT.get(failed.getStatus())
+                    : failed.getErrorMsg());
+        }
+        return result;
+    }
+
+    private static String normalizedOutput(String output) {
+        return StringUtils.defaultString(output).trim().replace("\r\n", "\n");
+    }
+
+    private record TestCase(String input, String expected, boolean hidden) {
     }
 
     /**
@@ -283,6 +314,14 @@ public class JudgeServiceImpl implements JudgeService {
             JudgeRecordVO vo = new JudgeRecordVO();
             BeanUtils.copyProperties(row, vo);
             vo.setStatusText(STATUS_TEXT.getOrDefault(row.getStatus(), "未知"));
+            boolean masked = Boolean.TRUE.equals(row.getHidden()) && !"admin".equals(loginUser.getRole());
+            vo.setHidden(masked);
+            if (masked) {
+                vo.setInput(null);
+                vo.setExpected(null);
+                vo.setActual(null);
+                vo.setErrorMsg(null);
+            }
             return vo;
         }).toList();
     }

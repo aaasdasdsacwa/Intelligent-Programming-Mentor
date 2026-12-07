@@ -174,7 +174,7 @@ const handleSubmit = () => {
 .step-tip-sub {
   margin-top: 4px !important;
   font-size: 12px;
-  color: #3b82f6;
+  color: var(--tutor-primary);
 }
 
 .profile-form {
@@ -190,6 +190,14 @@ const handleSubmit = () => {
 .unit-text {
   margin-left: 8px;
   font-size: 13px;
-  color: #64748b;
+  color: var(--tutor-muted);
 }
+
+@media (max-width: 530px) {
+  .profile-form-step :deep(.el-form-item) { display: block; }
+  .profile-form-step :deep(.el-form-item__label) { justify-content: flex-start; padding-bottom: 4px; }
+  .profile-form-step :deep(.el-select), .profile-form-step :deep(.el-input) { max-width: 100%; }
+  .profile-form-step :deep(.el-radio-group) { flex-wrap: wrap; }
+}
+
 </style>

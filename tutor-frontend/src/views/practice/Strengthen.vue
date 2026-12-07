@@ -1,11 +1,17 @@
 <script setup>
 import { ref, onMounted, onActivated, computed } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import axios from 'axios'
 import { ElMessage } from 'element-plus'
-import { Aim, RefreshLeft, Notebook, VideoPlay } from '@element-plus/icons-vue'
+import { Aim, ArrowLeft, RefreshLeft, Notebook, VideoPlay } from '@element-plus/icons-vue'
 
 const router = useRouter()
+const route = useRoute()
+const focusedPointId = computed(() => {
+  const id = route.query.pointId
+  return typeof id === 'string' && /^[1-9]\d*$/.test(id) ? id : null
+})
+const focusedPointName = computed(() => typeof route.query.pointName === 'string' ? route.query.pointName : '')
 
 // 阶段状态机：plan 计划 / quiz 作答 / result 结果
 const stage = ref('plan')
@@ -19,6 +25,11 @@ const feedbacks = ref([])        // 客户端即时反馈（选择/判断）
 const currentIndex = ref(0)
 const result = ref(null)
 const submitting = ref(false)
+const generating = ref(false)
+const focusedEmpty = ref(false)
+const focusedProblems = ref([])
+const focusedProblemsLoading = ref(false)
+const focusedProblemsError = ref(false)
 
 const loadPlan = async () => {
   planLoading.value = true
@@ -35,17 +46,41 @@ const loadPlan = async () => {
     planLoading.value = false
   }
 }
+const loadFocusedProblems = async () => {
+  const pointId = focusedPointId.value
+  if (!pointId) return
+  focusedProblemsLoading.value = true
+  focusedProblemsError.value = false
+  try {
+    const res = await axios.get(`/api/knowledge/point/${pointId}/problems`)
+    if (res.data.code !== 0) throw new Error(res.data.message)
+    focusedProblems.value = res.data.data || []
+  } catch {
+    focusedProblemsError.value = true
+  } finally {
+    focusedProblemsLoading.value = false
+  }
+}
+
 onActivated(() => {
-  if (stage.value === 'plan') loadPlan()
+  if (stage.value !== 'plan') return
+  if (focusedPointId.value) loadFocusedProblems()
+  else loadPlan()
 })
 
 const generate = async () => {
+  if (generating.value) return
+  generating.value = true
+  focusedEmpty.value = false
   try {
-    const res = await axios.post('/api/strengthen/generate', { count: count.value })
+    const params = { count: count.value }
+    if (focusedPointId.value) params.pointIds = [focusedPointId.value]
+    const res = await axios.post('/api/strengthen/generate', params)
     if (res.data.code === 0) {
       questions.value = res.data.data || []
       if (!questions.value.length) {
-        ElMessage.warning('暂无可训练题目，请先完成能力测评')
+        if (focusedPointId.value) focusedEmpty.value = true
+        else ElMessage.warning('暂无可训练题目，请先完成能力测评')
         return
       }
       answers.value = questions.value.map(() => '')
@@ -57,11 +92,19 @@ const generate = async () => {
     }
   } catch (err) {
     ElMessage.error('无法连接强化训练服务')
+  } finally {
+    generating.value = false
   }
 }
 
 const goAssessment = () => router.push('/workspace/ability/assessment')
 const goWrongBook = () => router.push('/workspace/practice/wrong')
+const goRoadmap = () => router.push({ name: 'Roadmap' })
+const goFocusedProblem = (problem) => router.push({
+  name: 'ProblemDetail',
+  params: { id: problem.id },
+  query: { from: 'roadmap', language: route.query.language }
+})
 
 const currentQuestion = computed(() => questions.value[currentIndex.value] || null)
 const currentAnswer = computed({
@@ -112,7 +155,10 @@ const submitBatch = async () => {
   submitting.value = true
   try {
     const payload = questions.value.map((q, i) => ({ questionId: q.questionId, answer: answers.value[i] || '' }))
-    const res = await axios.post('/api/strengthen/submit', { questions: payload })
+    const res = await axios.post('/api/strengthen/submit', {
+      batchId: questions.value[0].batchId,
+      questions: payload
+    })
     if (res.data.code === 0) {
       result.value = res.data.data
       stage.value = 'result'
@@ -128,7 +174,7 @@ const submitBatch = async () => {
 
 const restart = () => {
   stage.value = 'plan'
-  loadPlan()
+  if (!focusedPointId.value) loadPlan()
 }
 
 const diffTag = (d) => d === 'easy' ? 'success' : (d === 'hard' ? 'danger' : 'warning')
@@ -141,8 +187,35 @@ onMounted(() => {
 
 <template>
   <div class="strengthen-page">
+    <div v-if="focusedPointId" class="page-head">
+      <el-button :icon="ArrowLeft" @click="goRoadmap">返回学习路线</el-button>
+    </div>
     <!-- ═══ 阶段1：训练计划 ═══ -->
     <template v-if="stage === 'plan'">
+      <template v-if="focusedPointId">
+        <div class="page-head">
+          <h2 class="page-title">{{ focusedPointName || '知识点' }} · 专项练习</h2>
+          <p class="page-desc">本轮只抽取当前知识点的题目。提交后可以查看掌握度变化。</p>
+        </div>
+        <section class="plan-card">
+          <h3 class="plan-title">客观练习</h3>
+          <div class="generate-row">
+            <el-button type="primary" :icon="Aim" :loading="generating" @click="generate">开始专项训练</el-button>
+            <el-text v-if="focusedEmpty" type="info">该知识点暂无可提交的客观题。</el-text>
+          </div>
+        </section>
+        <section v-loading="focusedProblemsLoading" class="plan-card focused-problems">
+          <h3 class="plan-title">关联编程题</h3>
+          <el-button v-if="focusedProblemsError" @click="loadFocusedProblems">重新加载编程题</el-button>
+          <div v-else-if="focusedProblems.length" class="focused-problem-list">
+            <el-button v-for="problem in focusedProblems" :key="problem.id" @click="goFocusedProblem(problem)">
+              {{ problem.title }}
+            </el-button>
+          </div>
+          <el-text v-else-if="!focusedProblemsLoading" type="info">该知识点暂无关联编程题。</el-text>
+        </section>
+      </template>
+      <template v-else>
       <div class="page-head">
         <h2 class="page-title">强化训练</h2>
         <p class="page-desc">针对薄弱知识点与错题自动组卷——答错的题会进入错题本，答对会提升掌握度并联动学习路线。</p>
@@ -189,9 +262,10 @@ onMounted(() => {
             <el-select v-model="count" style="width: 110px">
               <el-option v-for="n in [5, 10, 15, 20]" :key="n" :label="`${n} 题`" :value="n" />
             </el-select>
-            <el-button type="primary" size="large" :icon="Aim" @click="generate">开始训练</el-button>
+            <el-button type="primary" size="large" :icon="Aim" :loading="generating" @click="generate">开始训练</el-button>
           </div>
         </div>
+      </template>
       </template>
     </template>
 
@@ -322,13 +396,27 @@ onMounted(() => {
 .page-title {
   margin: 0 0 6px;
   font-size: 20px;
-  color: #0f172a;
+  color: var(--tutor-ink);
 }
 
 .page-desc {
   margin: 0;
   font-size: 13px;
-  color: #64748b;
+  color: var(--tutor-muted);
+}
+
+.focused-problems {
+  margin-top: 14px;
+}
+
+.focused-problem-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.focused-problem-list .el-button + .el-button {
+  margin-left: 0;
 }
 
 .stats-bar {
@@ -344,7 +432,7 @@ onMounted(() => {
   align-items: center;
   gap: 4px;
   background: #fff;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--tutor-border);
   border-radius: 12px;
   padding: 14px 0;
 }
@@ -352,17 +440,17 @@ onMounted(() => {
 .stat-num {
   font-size: 24px;
   font-weight: bold;
-  color: #3b82f6;
+  color: var(--tutor-primary);
 }
 
 .stat-label {
   font-size: 12px;
-  color: #64748b;
+  color: var(--tutor-muted);
 }
 
 .plan-card {
   background: #fff;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--tutor-border);
   border-radius: 12px;
   padding: 20px 24px;
 }
@@ -370,7 +458,7 @@ onMounted(() => {
 .plan-title {
   margin: 0 0 14px;
   font-size: 16px;
-  color: #0f172a;
+  color: var(--tutor-ink);
 }
 
 .weak-chips {
@@ -417,7 +505,7 @@ onMounted(() => {
 
 .generate-label {
   font-size: 13px;
-  color: #64748b;
+  color: var(--tutor-muted);
 }
 
 /* ── 答题阶段 ── */
@@ -440,7 +528,7 @@ onMounted(() => {
 
 .question-card {
   background: #fff;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--tutor-border);
   border-radius: 12px;
   padding: 24px;
 }
@@ -460,7 +548,7 @@ onMounted(() => {
 
 .question-stem {
   font-size: 16px;
-  color: #0f172a;
+  color: var(--tutor-ink);
   line-height: 1.7;
   margin-bottom: 20px;
 }
@@ -483,7 +571,7 @@ onMounted(() => {
 .option-prefix {
   font-weight: bold;
   margin-right: 6px;
-  color: #3b82f6;
+  color: var(--tutor-primary);
 }
 
 .question-actions {
@@ -511,7 +599,7 @@ onMounted(() => {
 /* ── 结果阶段 ── */
 .result-card {
   background: #fff;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--tutor-border);
   border-radius: 12px;
   padding: 36px 32px;
   text-align: center;
@@ -520,7 +608,7 @@ onMounted(() => {
 .result-title {
   margin: 0 0 16px;
   font-size: 20px;
-  color: #0f172a;
+  color: var(--tutor-ink);
 }
 
 .result-score {
@@ -533,17 +621,17 @@ onMounted(() => {
 .score-num {
   font-size: 52px;
   font-weight: bold;
-  color: #3b82f6;
+  color: var(--tutor-primary);
 }
 
 .score-unit {
   font-size: 16px;
-  color: #64748b;
+  color: var(--tutor-muted);
 }
 
 .result-sub {
   font-size: 13px;
-  color: #64748b;
+  color: var(--tutor-muted);
   margin-bottom: 24px;
 }
 
@@ -557,14 +645,14 @@ onMounted(() => {
 .changes-title {
   margin: 0 0 10px;
   font-size: 15px;
-  color: #0f172a;
+  color: var(--tutor-ink);
 }
 
 .change-item {
   display: flex;
   align-items: center;
   gap: 10px;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--tutor-border);
   border-radius: 8px;
   padding: 9px 12px;
   margin-bottom: 6px;
@@ -578,7 +666,7 @@ onMounted(() => {
 
 .change-value {
   font-size: 13px;
-  color: #64748b;
+  color: var(--tutor-muted);
   font-family: monospace;
 }
 
@@ -605,4 +693,11 @@ onMounted(() => {
   justify-content: center;
   gap: 12px;
 }
+
+@media (max-width: 550px) {
+  .stats-bar { gap: 8px; }
+  .result-actions { flex-wrap: wrap; gap: 8px; }
+  .result-actions .el-button + .el-button { margin-left: 0; }
+}
+
 </style>

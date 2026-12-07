@@ -1,5 +1,6 @@
 package com.tutor.smart.service;
 
+import com.tutor.smart.model.dto.StrengthenSubmitRequest;
 import com.tutor.smart.model.vo.StrengthenPlanVO;
 import com.tutor.smart.model.vo.StrengthenQuestionVO;
 import com.tutor.smart.model.vo.StrengthenResultVO;
@@ -24,5 +25,5 @@ public interface StrengthenService {
     /**
      * 整组提交：服务端权威判分 → 练习行为记录 → 错题本更新 → 掌握度行为重算 → 路线联动
      */
-    StrengthenResultVO submit(Long userId, List<Long> questionIds, List<String> answers);
+    StrengthenResultVO submit(Long userId, StrengthenSubmitRequest request);
 }

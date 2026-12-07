@@ -262,7 +262,7 @@
 | knowledge_point_id | BIGINT | 知识点 |
 | + 公共列 | | UNIQUE `uk_problem_point`(problem_id, knowledge_point_id) |
 
-> 种子数据：45 道编程题按 tags / problem_knowledge 映射知识点（P7 学生类创建、P13 爬楼梯已补挂基础语法点）。用途：判题行为知识点归因、路线节点按知识点匹配、知识点详情页挂题、路线「去练习」按 matchedTag 筛选。
+> 45 道编程题通过 `problem_knowledge` 关联知识点。用于判题归因、路线节点匹配、知识点详情和路线专项练习中的关联编程题列表。
 
 **wrong_question** — 错题本（阶段 5）✅（2026-09-19 已落库）
 
@@ -306,7 +306,7 @@
 | memory_kb | BIGINT | 该点内存 |
 | + 公共列 | | KEY `idx_submission_id` |
 
-> 现状说明：题库目前每题只有一组 `input_case`/`output_case`，因此判题固定写入 1 条明细。
+> 阶段 7 的历史记录通常只有公开样例。应用验收修复脚本后，新提交按实际执行的测试点逐条写入明细。
 > 表结构已按多测试点设计，阶段 8 扩题库时把 `JudgeServiceImpl` 里那处写入改成循环即可。
 > 阶段 7 之前的历史提交没有明细行，前端查不到时静默留空，不视为错误。
 
@@ -415,6 +415,12 @@
 > 通知生产者接在判题收尾：首次通过某题发 achievement（链接回题目），AC 推进路线节点发 learning（链接回路线图）。
 > 两处都在 try/catch 内，推送失败不影响判题结果返回。
 
+### 3.12 判题和强化训练验收修复
+
+- `problem_test_case` 保存编程题的隐藏输入与期望输出，`problem_id + case_order` 唯一。公开样例继续保存在 `problem`，没有隐藏用例的既有题目仍可提交。
+- `judge_record.is_hidden` 标记隐藏测试点。学生端仅可读取该点状态和耗时，历史判题使用原有公开明细。
+- `strengthen_batch` 按用户存储组题快照、提交答案和首次判分结果。同一题组的提交串行处理，学习记录、掌握度更新与提交结果在同一个事务中保存。
+
 ## 4. 各阶段建表清单汇总
 
 | 阶段 | 建表（张数） | 改表 |
@@ -425,6 +431,7 @@
 | 5 智能练习 ✅ | problem_knowledge、wrong_question（2，已落盘 phase5_tables.sql） | ALTER problem(+accepted_count,+submit_count) ✅ |
 | 6 AI 助手升级 ✅ | ai_chat_session、ai_chat_message、ai_analysis_record（3，已落盘 phase6_tables.sql） | — |
 | 7 学习分析与个人中心 ✅ | judge_record、user_favorite、notification（3，已落盘 phase7_tables.sql） | RENAME question_submit→code_submission ✅、ALTER problem(+time_limit_ms,+memory_limit_mb) ✅ |
+| 验收修复 | problem_test_case、strengthen_batch（2，`phase8_judge_and_strengthen.sql`） | judge_record（+is_hidden） |
 | 8 后台管理 | 无（管理端复用现有表）；可选 operator_log 待定 | — |
 
 > 依赖顺序提示：`knowledge_point` 是阶段 4/5/6/7 多方依赖，阶段 3 建表时字段一次到位；`mastery_level` 的初始值由阶段 2 测评结果写入、阶段 3 起随行为持续重算。

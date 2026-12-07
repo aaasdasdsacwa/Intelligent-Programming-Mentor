@@ -71,25 +71,27 @@ const scrollToBottom = () => {
 </script>
 
 <template>
-  <div class="ai-assistant-wrapper">
+  <div class="ai-assistant-wrapper" @keydown.esc="visible = false">
     <!-- 悬浮触发气泡 -->
-    <div class="assistant-trigger-btn" @click="toggleChat" :class="{ 'active': visible }">
-      <el-icon size="24" v-if="!visible"><ChatDotRound /></el-icon>
-      <el-icon size="24" v-else><Close /></el-icon>
-      <span class="pulse-ring"></span>
-    </div>
+    <button type="button" class="assistant-trigger-btn" :class="{ 'active': visible }" @click="toggleChat"
+            :aria-label="visible ? '关闭 AI 答疑' : '打开 AI 答疑'" :aria-expanded="visible"
+            aria-controls="quick-assistant-panel">
+      <el-icon size="21" v-if="!visible"><ChatDotRound /></el-icon>
+      <el-icon size="21" v-else><Close /></el-icon>
+    </button>
 
     <!-- 侧边对话弹窗 -->
     <transition name="el-zoom-in-bottom">
-      <div class="chat-window-panel" v-if="visible">
+      <section id="quick-assistant-panel" class="chat-window-panel" v-if="visible" aria-label="AI 快速答疑">
         <div class="chat-header">
           <div class="header-title">
             <el-icon color="#3b82f6"><Headset /></el-icon>
-            <span>AI 编程私教答疑</span>
+            <span>AI 快速答疑</span>
           </div>
           <div class="header-right">
-            <el-icon class="reset-btn" title="开始新对话" @click="resetChat"><Refresh /></el-icon>
-            <span class="status-online">在线</span>
+            <button type="button" class="reset-btn" @click="resetChat">
+              <el-icon><Refresh /></el-icon> 新对话
+            </button>
           </div>
         </div>
 
@@ -101,7 +103,7 @@ const scrollToBottom = () => {
               :class="msg.sender === 'user' ? 'row-user' : 'row-ai'"
           >
             <div class="avatar-box">
-              {{ msg.sender === 'user' ? 'ME' : 'AI' }}
+              {{ msg.sender === 'user' ? '我' : 'AI' }}
             </div>
             <div v-if="msg.sender === 'user'" class="bubble-content">
               {{ msg.text }}
@@ -113,16 +115,16 @@ const scrollToBottom = () => {
         <div class="chat-footer">
           <el-input
               v-model="inputMsg"
-              placeholder="提问编程概念、算法、报错等..."
+              placeholder="输入编程问题"
               :disabled="loading"
               @keyup.enter="handleSend"
           >
             <template #append>
-              <el-button :icon="Promotion" @click="handleSend" :loading="loading" />
+              <el-button :icon="Promotion" @click="handleSend" :loading="loading" aria-label="发送问题" />
             </template>
           </el-input>
         </div>
-      </div>
+      </section>
     </transition>
   </div>
 </template>
@@ -130,53 +132,42 @@ const scrollToBottom = () => {
 <style scoped>
 .ai-assistant-wrapper {
   position: fixed;
-  bottom: 30px;
-  right: 30px;
-  z-index: 2000;
-  font-family: system-ui, -apple-system, sans-serif;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  right: 19px;
+  z-index: 1500;
 }
 
-/* 呼吸灯悬浮按钮 */
 .assistant-trigger-btn {
-  width: 56px;
-  height: 56px;
-  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
-  border-radius: 50%;
+  width: 46px;
+  height: 46px;
+  border: 1px solid rgb(255 255 255 / 52%);
+  background: var(--tutor-primary);
+  border-radius: 13px;
   color: #fff;
   display: flex;
   justify-content: center;
   align-items: center;
   cursor: pointer;
-  box-shadow: 0 10px 25px -5px rgba(37, 99, 235, 0.4);
+  box-shadow: 0 5px 15px rgb(18 52 109 / 24%);
   position: relative;
-  transition: transform 0.2s, background 0.2s;
+  transition: background .15s;
 }
 
 .assistant-trigger-btn:hover {
-  transform: scale(1.05);
+  background: var(--tutor-primary-hover);
 }
 
 .assistant-trigger-btn.active {
-  background: #0f172a;
-}
-
-.pulse-ring {
-  position: absolute;
-  width: 100%;
-  height: 100%;
-  border-radius: 50%;
-  border: 2px solid #2563eb;
-  animation: ripple 1.8s infinite ease-out;
-  pointer-events: none;
+  background: var(--tutor-navy);
 }
 
 /* 对话框主体 */
 .chat-window-panel {
   position: absolute;
-  bottom: 70px;
+  bottom: 56px;
   right: 0;
-  width: 360px;
-  height: 480px;
+  width: min(370px, calc(100vw - 36px));
+  height: min(480px, calc(100dvh - 90px));
   background-color: #fff;
   border-radius: 16px;
   border: 1px solid #e2e8f0;
@@ -212,22 +203,20 @@ const scrollToBottom = () => {
 }
 
 .reset-btn {
-  color: #94a3b8;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 6px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--tutor-muted);
   cursor: pointer;
-  font-size: 15px;
+  font-size: 12px;
 }
 
 .reset-btn:hover {
   color: #2563eb;
-}
-
-.status-online {
-  font-size: 11px;
-  color: #10b981;
-  background-color: #d1fae5;
-  padding: 2px 8px;
-  border-radius: 12px;
-  font-weight: bold;
 }
 
 .chat-body {
@@ -331,7 +320,7 @@ const scrollToBottom = () => {
 }
 
 .row-user .bubble-content {
-  background-color: #2563eb;
+  background-color: var(--tutor-primary);
   color: #fff;
   border-top-right-radius: 2px;
 }
@@ -342,8 +331,4 @@ const scrollToBottom = () => {
   border-top: 1px solid #edf2f7;
 }
 
-@keyframes ripple {
-  0% { transform: scale(1); opacity: 0.8; }
-  100% { transform: scale(1.4); opacity: 0; }
-}
 </style>

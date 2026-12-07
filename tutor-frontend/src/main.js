@@ -3,6 +3,7 @@ import App from './App.vue'
 import router from './router'
 import ElementPlus from 'element-plus'
 import 'element-plus/dist/index.css'
+import './style.css'
 // 导入全局 Element 图标
 import * as ElementPlusIconsVue from '@element-plus/icons-vue'
 

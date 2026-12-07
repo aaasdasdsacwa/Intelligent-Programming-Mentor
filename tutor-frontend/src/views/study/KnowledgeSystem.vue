@@ -169,25 +169,25 @@ const goPoint = (id) => router.push(`/workspace/study/point/${id}`)
 .page-title {
   margin: 0 0 6px;
   font-size: 20px;
-  color: #0f172a;
+  color: var(--tutor-ink);
 }
 
 .page-desc {
   margin: 0;
   font-size: 13px;
-  color: #64748b;
+  color: var(--tutor-muted);
 }
 
 .layout {
   display: grid;
-  grid-template-columns: 300px 1fr;
+  grid-template-columns: minmax(200px, 265px) minmax(0, 1fr);
   gap: 20px;
   align-items: start;
 }
 
 .tree-panel {
   background: #fff;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--tutor-border);
   border-radius: 12px;
   padding: 16px 12px;
   max-height: 72vh;
@@ -207,7 +207,7 @@ const goPoint = (id) => router.push(`/workspace/study/point/${id}`)
 
 .detail-panel {
   background: #fff;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--tutor-border);
   border-radius: 12px;
   padding: 20px;
   min-height: 420px;
@@ -235,12 +235,12 @@ const goPoint = (id) => router.push(`/workspace/study/point/${id}`)
 .stat-num {
   font-size: 24px;
   font-weight: bold;
-  color: #3b82f6;
+  color: var(--tutor-primary);
 }
 
 .stat-label {
   font-size: 12px;
-  color: #64748b;
+  color: var(--tutor-muted);
 }
 
 .theme-head {
@@ -253,7 +253,7 @@ const goPoint = (id) => router.push(`/workspace/study/point/${id}`)
 .theme-title {
   margin: 0;
   font-size: 16px;
-  color: #0f172a;
+  color: var(--tutor-ink);
 }
 
 .theme-count {
@@ -263,12 +263,12 @@ const goPoint = (id) => router.push(`/workspace/study/point/${id}`)
 
 .point-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr));
   gap: 12px;
 }
 
 .point-card {
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--tutor-border);
   border-radius: 10px;
   padding: 14px;
   cursor: pointer;
@@ -276,13 +276,13 @@ const goPoint = (id) => router.push(`/workspace/study/point/${id}`)
 }
 
 .point-card:hover {
-  border-color: #3b82f6;
+  border-color: var(--tutor-primary);
   box-shadow: 0 2px 8px rgba(59, 130, 246, 0.12);
 }
 
 .point-card-name {
   font-size: 14px;
-  color: #0f172a;
+  color: var(--tutor-ink);
   font-weight: 500;
   margin-bottom: 10px;
 }
@@ -301,4 +301,17 @@ const goPoint = (id) => router.push(`/workspace/study/point/${id}`)
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+@media (max-width: 1030px) {
+  .layout { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .tree-panel { max-height: min(43dvh, 360px); }
+  .detail-panel { min-height: 0; }
+}
+
+@media (max-width: 520px) {
+  .detail-panel { padding: 15px; }
+  .point-grid { grid-template-columns: 1fr; }
+  .stats-bar { gap: 8px; }
+}
+
 </style>

@@ -403,13 +403,13 @@ onActivated(loadReport)
 .toolbar-title h2 {
   margin: 0 0 6px;
   font-size: 20px;
-  color: #0f172a;
+  color: var(--tutor-ink);
 }
 
 .toolbar-title p {
   margin: 0;
   font-size: 13px;
-  color: #64748b;
+  color: var(--tutor-muted);
   display: flex;
   align-items: center;
   gap: 10px;
@@ -426,13 +426,13 @@ onActivated(loadReport)
 /* 统计卡片 */
 .stat-grid {
   display: grid;
-  grid-template-columns: repeat(6, 1fr);
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 14px;
 }
 
 .stat-card {
   background: #fff;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--tutor-border);
   border-radius: 14px;
   padding: 16px;
   display: flex;
@@ -457,13 +457,13 @@ onActivated(loadReport)
 
 .stat-label {
   font-size: 12.5px;
-  color: #64748b;
+  color: var(--tutor-muted);
 }
 
 .stat-value {
   font-size: 22px;
   font-weight: bold;
-  color: #0f172a;
+  color: var(--tutor-ink);
   line-height: 1.3;
 }
 
@@ -485,13 +485,13 @@ onActivated(loadReport)
 /* 图表行 */
 .chart-row {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 16px;
 }
 
 .chart-card {
   border-radius: 16px;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--tutor-border);
 }
 
 .chart-card-wide {
@@ -510,7 +510,7 @@ onActivated(loadReport)
 /* 强弱项 */
 .point-columns {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 20px;
   min-height: 280px;
 }
@@ -557,7 +557,7 @@ onActivated(loadReport)
 /* AI 总结 */
 .summary-card {
   border-radius: 16px;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--tutor-border);
 }
 
 .summary-header {
@@ -592,7 +592,7 @@ onActivated(loadReport)
 
 .markdown-body :deep(h2) {
   font-size: 15.5px;
-  color: #0f172a;
+  color: var(--tutor-ink);
   margin: 20px 0 10px;
   padding-left: 10px;
   border-left: 3px solid #3b82f6;
@@ -614,7 +614,7 @@ onActivated(loadReport)
 }
 
 .markdown-body :deep(strong) {
-  color: #0f172a;
+  color: var(--tutor-ink);
 }
 
 .markdown-body :deep(code) {
@@ -642,11 +642,21 @@ onActivated(loadReport)
 
 @media (max-width: 1200px) {
   .stat-grid {
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
   .chart-row {
     grid-template-columns: 1fr;
   }
 }
+
+@media (max-width: 640px) {
+  .page-toolbar, .toolbar-title p { flex-wrap: wrap; gap: 12px; }
+  .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+  .stat-card { padding: 12px 9px; gap: 8px; }
+  .stat-icon { width: 30px; height: 30px; border-radius: 7px; font-size: 16px; }
+  .chart-card { min-width: 0; }
+  .path-progress { width: min(100%, 180px); }
+}
+
 </style>

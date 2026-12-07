@@ -142,6 +142,10 @@ const routes = [
     },
     // ── 旧路径兼容 redirect ──
     {
+        path: '/workspace/problems/:id',
+        redirect: to => ({ name: 'ProblemDetail', params: { id: to.params.id } })
+    },
+    {
         path: '/workspace/problems',
         redirect: '/workspace/coding/problems'
     },

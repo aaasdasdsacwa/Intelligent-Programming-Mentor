@@ -66,10 +66,6 @@ public class StrengthenController {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
         Long userId = userService.getLoginUser(request).getId();
-        List<Long> questionIds = submitRequest.getQuestions().stream()
-                .map(StrengthenSubmitRequest.Item::getQuestionId).toList();
-        List<String> answers = submitRequest.getQuestions().stream()
-                .map(StrengthenSubmitRequest.Item::getAnswer).toList();
-        return ResultUtils.success(strengthenService.submit(userId, questionIds, answers));
+        return ResultUtils.success(strengthenService.submit(userId, submitRequest));
     }
 }

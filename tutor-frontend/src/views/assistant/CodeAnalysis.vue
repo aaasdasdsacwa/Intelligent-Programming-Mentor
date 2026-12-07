@@ -283,7 +283,7 @@ onActivated(refreshAll)
   display: flex;
   flex-direction: column;
   background: #fff;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--tutor-border);
   border-radius: 12px;
   overflow: hidden;
 }
@@ -360,7 +360,7 @@ onActivated(refreshAll)
 
 .meta-lang {
   font-size: 11.5px;
-  color: #64748b;
+  color: var(--tutor-muted);
   font-family: Consolas, Monaco, monospace;
 }
 
@@ -377,7 +377,7 @@ onActivated(refreshAll)
   display: flex;
   flex-direction: column;
   background: #fff;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--tutor-border);
   border-radius: 12px;
   overflow: hidden;
 }
@@ -398,7 +398,7 @@ onActivated(refreshAll)
 .head-title {
   margin: 0 0 6px;
   font-size: 16px;
-  color: #0f172a;
+  color: var(--tutor-ink);
 }
 
 .head-desc {
@@ -413,7 +413,7 @@ onActivated(refreshAll)
 
 .head-lang {
   font-family: Consolas, Monaco, monospace;
-  color: #64748b;
+  color: var(--tutor-muted);
 }
 
 .head-actions {
@@ -495,7 +495,7 @@ onActivated(refreshAll)
 .markdown-body :deep(h3),
 .markdown-body :deep(h4) {
   font-size: 15.5px;
-  color: #0f172a;
+  color: var(--tutor-ink);
   margin: 18px 0 8px;
 }
 
@@ -513,7 +513,7 @@ onActivated(refreshAll)
 }
 
 .markdown-body :deep(strong) {
-  color: #0f172a;
+  color: var(--tutor-ink);
 }
 
 .markdown-body :deep(code) {
@@ -547,4 +547,11 @@ onActivated(refreshAll)
   background: #f8fafc;
   border-radius: 0 8px 8px 0;
 }
+
+@media (max-width: 980px) {
+  .analysis-page { flex-direction: column; height: auto; }
+  .analysis-side { width: 100%; max-height: 330px; }
+  .analysis-main { min-height: 460px; height: min(70dvh, 640px); }
+}
+
 </style>

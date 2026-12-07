@@ -84,7 +84,7 @@ public class PathAdjustServiceImpl extends ServiceImpl<PathAdjustmentRecordMappe
 
             String names = targets.stream().map(PathNode::getNodeName).collect(Collectors.joining("、"));
             insertAdjustment(path.getId(), "mastery_change", "system",
-                    "能力测评完成后掌握度达标，自动完成节点：" + names, before, after);
+                    "知识点掌握度达到 " + MASTERED_THRESHOLD + " 分，自动完成节点：" + names, before, after);
         }
     }
 

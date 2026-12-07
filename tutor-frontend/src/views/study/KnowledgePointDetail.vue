@@ -75,10 +75,13 @@ const levelText = (level) => level === 'L3' ? '熟练' : (level === 'L2' ? '进�
 
 const resourceIcon = (type) => type === 'video' ? VideoCamera : (type === 'pdf' ? Document : (type === 'article' ? Document : Link))
 
-const goPoint = (id) => router.push(`/workspace/study/point/${id}`)
-const goBack = () => router.push('/workspace/study/knowledge')
+const fromRoadmap = computed(() => route.query.from === 'roadmap')
+const goPoint = (id) => router.push({ name: 'KnowledgePointDetail', params: { id },
+  query: fromRoadmap.value ? { from: 'roadmap' } : {} })
+const goBack = () => router.push(fromRoadmap.value ? { name: 'Roadmap' } : '/workspace/study/knowledge')
 const goChapter = (ch) => router.push({ path: '/workspace/study/courses', query: { course: ch.courseId, chapter: ch.chapterId } })
-const goProblem = (id) => router.push(`/problems/${id}`)
+const goProblem = (id) => router.push({ name: 'ProblemDetail', params: { id },
+  query: fromRoadmap.value ? { from: 'roadmap', language: detail.value?.languageName } : {} })
 
 const formatTime = (t) => t ? String(t).replace('T', ' ').slice(0, 16) : '—'
 </script>
@@ -91,14 +94,15 @@ const formatTime = (t) => t ? String(t).replace('T', ' ').slice(0, 16) : '—'
     <div v-else-if="notFound" class="error-card">
       <el-empty description="知识点不存在或已下架" />
       <div class="error-actions">
-        <el-button :icon="ArrowLeft" @click="goBack">返回知识体系</el-button>
+        <el-button :icon="ArrowLeft" @click="goBack">{{ fromRoadmap ? '返回学习路线' : '返回知识体系' }}</el-button>
       </div>
     </div>
 
     <template v-else-if="detail">
       <!-- 面包屑 -->
       <el-breadcrumb separator="/" class="breadcrumb">
-        <el-breadcrumb-item :to="{ path: '/workspace/study/knowledge' }">知识体系</el-breadcrumb-item>
+        <el-breadcrumb-item v-if="fromRoadmap" :to="{ name: 'Roadmap' }">返回学习路线</el-breadcrumb-item>
+        <el-breadcrumb-item v-else :to="{ path: '/workspace/study/knowledge' }">知识体系</el-breadcrumb-item>
         <el-breadcrumb-item v-if="detail.languageName">{{ detail.languageName }}</el-breadcrumb-item>
         <el-breadcrumb-item v-if="detail.categoryName">{{ detail.categoryName }}</el-breadcrumb-item>
         <el-breadcrumb-item>{{ detail.name }}</el-breadcrumb-item>
