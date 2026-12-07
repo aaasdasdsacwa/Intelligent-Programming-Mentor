@@ -1,15 +1,20 @@
 <script setup>
 import { ref, computed, onActivated } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import axios from 'axios'
-import { ElMessage } from 'element-plus'
 import AbilityRadar from './components/AbilityRadar.vue'
 import { Compass } from '@element-plus/icons-vue'
 
 const router = useRouter()
+const route = useRoute()
 const result = ref(null)
 const loading = ref(true)
-const noRecord = ref(false)
+const languages = ref([])
+const language = ref('')
+const error = ref('')
+let resultRequest = 0
+
+const selectedLanguage = computed(() => languages.value.find(item => item.tag === language.value))
 
 const levelType = (level) => {
   if (level === 'L3') return 'success'
@@ -31,37 +36,65 @@ const overallLevel = computed(() => {
 })
 
 const fetchResult = async () => {
+  const request = ++resultRequest
   loading.value = true
-  noRecord.value = false
+  error.value = ''
+  result.value = null
   try {
-    const res = await axios.get('/api/assessment/result?recordId=latest')
+    const res = await axios.get('/api/assessment/result', { params: { recordId: 'latest', language: language.value } })
+    if (request !== resultRequest) return
     if (res.data.code === 0) {
       result.value = res.data.data
-    } else if (res.data.code === 40400) {
-      noRecord.value = true
-    } else {
-      ElMessage.error(res.data.message || '获取能力画像失败')
+    } else if (res.data.code !== 40400) {
+      error.value = res.data.message || '获取能力画像失败'
     }
-  } catch (err) {
-    ElMessage.error('无法连接测评服务')
+  } catch {
+    if (request === resultRequest) error.value = '无法连接测评服务，请重试。'
   } finally {
+    if (request === resultRequest) loading.value = false
+  }
+}
+
+const loadLanguages = async () => {
+  loading.value = true
+  error.value = ''
+  try {
+    const { data } = await axios.get('/api/assessment/status')
+    if (data.code !== 0) throw new Error(data.message)
+    languages.value = data.data.languages
+    if (!selectedLanguage.value) {
+      language.value = languages.value.find(item => item.tag === route.query.language)?.tag || data.data.defaultLanguage
+    }
+    await fetchResult()
+  } catch {
+    error.value = '无法加载测评语言，请重试。'
     loading.value = false
   }
 }
 
-// keep-alive 页面：每次切回时刷新，保证画像是最新测评结果
-onActivated(fetchResult)
+onActivated(loadLanguages)
 
-const goAssessment = () => router.push('/workspace/ability/assessment')
+const goAssessment = () => router.push({ name: 'Assessment', query: { language: language.value } })
 </script>
 
 <template>
   <div class="profile-page">
+    <header class="profile-toolbar">
+      <div>
+        <h2>能力画像</h2>
+        <p>查看各语言最近一次完成的能力测评。</p>
+      </div>
+      <el-select v-if="languages.length" v-model="language" aria-label="画像语言" @change="fetchResult">
+        <el-option v-for="item in languages" :key="item.tag" :label="item.name" :value="item.tag" />
+      </el-select>
+    </header>
     <el-skeleton v-if="loading" :rows="8" animated />
 
-    <!-- 空状态：尚未完成测评 -->
-    <div v-else-if="noRecord" class="empty-card">
-      <el-empty description="你还没有完成能力测评">
+    <el-empty v-else-if="error" :description="error">
+      <el-button @click="loadLanguages">重新加载</el-button>
+    </el-empty>
+    <div v-else-if="!result" class="empty-card">
+      <el-empty :description="'还没有完成 ' + (selectedLanguage?.name || '') + ' 能力测评'">
         <el-button type="primary" :icon="Compass" @click="goAssessment">去测评</el-button>
       </el-empty>
     </div>
@@ -74,24 +107,9 @@ const goAssessment = () => router.push('/workspace/ability/assessment')
             <el-tag :type="overallLevel.type" size="large" effect="dark">
               {{ overallLevel.level }} {{ levelText(overallLevel.level) }}
             </el-tag>
-            <span class="brief-title">能力画像</span>
+            <span class="brief-title">{{ result.languageName }} 测评结果</span>
           </div>
-          <div class="brief-meta" v-if="result.profile">
-            <div class="meta-row">
-              <span class="meta-label">目标方向</span>
-              <span class="meta-value">{{ result.profile.targetDirection || '-' }}</span>
-              <span class="meta-label">偏好语言</span>
-              <span class="meta-value">{{ result.profile.preferredLanguage || '-' }}</span>
-              <span class="meta-label">当前水平</span>
-              <span class="meta-value">{{ result.profile.currentLevel || '-' }}</span>
-            </div>
-            <div class="meta-row">
-              <span class="meta-label">学习目标</span>
-              <span class="meta-value">{{ result.profile.learningGoal || '-' }}</span>
-              <span class="meta-label">每周时长</span>
-              <span class="meta-value">{{ result.profile.weeklyStudyHours ? result.profile.weeklyStudyHours + ' 小时' : '-' }}</span>
-            </div>
-          </div>
+          <p v-if="result.finishedAt" class="result-date">完成于 {{ result.finishedAt.slice(0, 16).replace('T', ' ') }}</p>
         </div>
         <div class="score-block">
           <div class="score-number">{{ result.totalScore }}</div>
@@ -125,7 +143,7 @@ const goAssessment = () => router.push('/workspace/ability/assessment')
 
       <!-- AI 能力评价 -->
       <div class="content-card summary-card">
-        <h4 class="card-title">AI 能力评价与学习建议</h4>
+        <h4 class="card-title">本次测评的能力评价与学习建议</h4>
         <p class="summary-text">{{ result.summary }}</p>
       </div>
     </template>
@@ -133,6 +151,18 @@ const goAssessment = () => router.push('/workspace/ability/assessment')
 </template>
 
 <style scoped>
+.profile-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+.profile-toolbar h2 { margin: 0 0 6px; }
+.profile-toolbar p, .result-date { margin: 0; color: var(--tutor-muted); }
+.profile-toolbar :deep(.el-select) { width: 150px; }
+.result-date { margin-top: 10px; }
 .profile-page {
   padding: 24px;
   max-width: 1000px;
@@ -168,28 +198,6 @@ const goAssessment = () => router.push('/workspace/ability/assessment')
   font-size: 18px;
   font-weight: bold;
   color: #0f172a;
-}
-
-.brief-meta {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.meta-row {
-  display: flex;
-  gap: 12px;
-  font-size: 13px;
-  flex-wrap: wrap;
-}
-
-.meta-label {
-  color: #94a3b8;
-}
-
-.meta-value {
-  color: #334155;
-  margin-right: 12px;
 }
 
 .score-block {

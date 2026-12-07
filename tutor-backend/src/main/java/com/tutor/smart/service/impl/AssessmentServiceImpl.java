@@ -10,12 +10,15 @@ import com.tutor.smart.common.ErrorCode;
 import com.tutor.smart.mapper.AssessmentMapper;
 import com.tutor.smart.mapper.AssessmentQuestionMapper;
 import com.tutor.smart.mapper.AssessmentRecordMapper;
+import com.tutor.smart.mapper.UserProfileMapper;
 import com.tutor.smart.mapper.UserSkillProfileMapper;
 import com.tutor.smart.model.dto.AssessmentAnswerItem;
 import com.tutor.smart.model.dto.AssessmentSubmitRequest;
 import com.tutor.smart.model.entity.Assessment;
 import com.tutor.smart.model.entity.AssessmentQuestion;
 import com.tutor.smart.model.entity.AssessmentRecord;
+import com.tutor.smart.model.entity.LearningPath;
+import com.tutor.smart.model.entity.UserProfile;
 import com.tutor.smart.model.entity.UserSkillProfile;
 import com.tutor.smart.model.enums.AssessmentLanguage;
 import com.tutor.smart.model.vo.AssessmentQuestionVO;
@@ -39,11 +42,14 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -75,6 +81,9 @@ public class AssessmentServiceImpl extends ServiceImpl<AssessmentRecordMapper, A
     private UserProfileService userProfileService;
 
     @Autowired
+    private UserProfileMapper userProfileMapper;
+
+    @Autowired
     private UserService userService;
 
     @Autowired
@@ -95,18 +104,24 @@ public class AssessmentServiceImpl extends ServiceImpl<AssessmentRecordMapper, A
     // ==================== 对外接口 ====================
 
     @Override
-    public AssessmentStartVO start(HttpServletRequest request) {
+    @Transactional(rollbackFor = Exception.class)
+    public AssessmentStartVO start(String requestedLanguage, HttpServletRequest request) {
         Long userId = userService.getLoginUser(request).getId();
 
-        // 1. 必须先填写学习画像
-        UserProfileVO profile = userProfileService.getProfileVO(userId);
+        // 锁定已存在的画像行，避免同时点击开始创建重复的进行中测评。
+        UserProfile profile = userProfileMapper.selectOne(new QueryWrapper<UserProfile>()
+                .select("preferred_language", "current_level").eq("user_id", userId).last("FOR UPDATE"));
         if (profile == null) {
-            throw new BusinessException(ErrorCode.OPERATION_ERROR, "请先完善学习信息");
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "请先保存学习设置");
         }
 
-        // 2. 已有进行中记录 → 恢复返回
+        AssessmentLanguage language = StringUtils.isBlank(requestedLanguage)
+                ? AssessmentLanguage.fromPreferredLanguage(profile.getPreferredLanguage())
+                : requireLanguage(requestedLanguage);
         QueryWrapper<AssessmentRecord> inProgressWrapper = new QueryWrapper<>();
-        inProgressWrapper.eq("user_id", userId).eq("status", 0).orderByDesc("id").last("LIMIT 1");
+        inProgressWrapper.eq("user_id", userId).eq("status", 0);
+        filterByLanguage(inProgressWrapper, language);
+        inProgressWrapper.orderByDesc("id").last("LIMIT 1 FOR UPDATE");
         AssessmentRecord existing = this.baseMapper.selectOne(inProgressWrapper);
         if (existing != null) {
             AssessmentStartVO vo = new AssessmentStartVO();
@@ -128,7 +143,6 @@ public class AssessmentServiceImpl extends ServiceImpl<AssessmentRecordMapper, A
         }
 
         String startLevel = mapLevelToDifficulty(profile.getCurrentLevel());
-        AssessmentLanguage language = AssessmentLanguage.fromPreferredLanguage(profile.getPreferredLanguage());
         AssessmentRecord record = new AssessmentRecord();
         record.setAssessmentId(assessment.getId());
         record.setUserId(userId);
@@ -228,6 +242,7 @@ public class AssessmentServiceImpl extends ServiceImpl<AssessmentRecordMapper, A
 
         // 4. 完成收尾（最后一题）：掌握度计算 + 能力画像 + AI 摘要
         boolean finished = answers.size() >= language.totalQuestions();
+        record.setLanguage(language.getTag());
         if (finished) {
             finishAssessment(record, answers);
         }
@@ -249,17 +264,21 @@ public class AssessmentServiceImpl extends ServiceImpl<AssessmentRecordMapper, A
     }
 
     @Override
-    public AssessmentResultVO getResult(Long recordId, Long userId) {
+    public AssessmentResultVO getResult(Long recordId, String requestedLanguage, Long userId) {
+        AssessmentLanguage languageFilter = StringUtils.isBlank(requestedLanguage) ? null : requireLanguage(requestedLanguage);
         AssessmentRecord record;
         if (recordId == null) {
-            // latest 语义：取最近一条已完成记录
             QueryWrapper<AssessmentRecord> wrapper = new QueryWrapper<>();
-            wrapper.eq("user_id", userId).eq("status", 1).orderByDesc("id").last("LIMIT 1");
+            wrapper.eq("user_id", userId).eq("status", 1);
+            if (languageFilter != null) {
+                filterByLanguage(wrapper, languageFilter);
+            }
+            wrapper.orderByDesc("update_time", "id").last("LIMIT 1");
             record = this.baseMapper.selectOne(wrapper);
         } else {
             record = checkAndGetRecord(recordId, userId);
         }
-        if (record == null) {
+        if (record == null || (languageFilter != null && AssessmentLanguage.byTag(record.getLanguage()) != languageFilter)) {
             throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "暂无测评记录");
         }
         if (record.getStatus() != 1) {
@@ -267,18 +286,23 @@ public class AssessmentServiceImpl extends ServiceImpl<AssessmentRecordMapper, A
         }
 
         List<AssessmentAnswerItem> answers = parseAnswers(record.getAnswerJson());
-        List<ThemeResultVO> themeResults = calcThemeResults(answers, AssessmentLanguage.byTag(record.getLanguage()));
+        AssessmentLanguage language = AssessmentLanguage.byTag(record.getLanguage());
+        List<ThemeResultVO> themeResults = calcThemeResults(answers, language);
 
         AssessmentResultVO vo = new AssessmentResultVO();
         vo.setRecordId(record.getId());
-        vo.setTitle(getAssessmentTitle(record.getAssessmentId()));
+        vo.setTitle(language.getName() + " 能力测评");
+        vo.setLanguage(language.getTag());
+        vo.setLanguageName(language.getName());
         vo.setTotalScore(record.getScore() != null ? record.getScore() : calcTotalScore(answers));
         vo.setDuration(record.getDuration());
         vo.setFinishedAt(record.getUpdateTime());
         vo.setThemeResults(themeResults);
         vo.setRadar(buildRadar(themeResults));
         vo.setSkills(buildSkills(themeResults));
-        vo.setSummary(getSummary(userId, themeResults, vo.getTotalScore()));
+        vo.setSummary(StringUtils.isNotBlank(record.getSummary())
+                ? record.getSummary()
+                : buildSummary(themeResults, vo.getTotalScore()));
         vo.setProfile(userProfileService.getProfileVO(userId));
         return vo;
     }
@@ -286,21 +310,58 @@ public class AssessmentServiceImpl extends ServiceImpl<AssessmentRecordMapper, A
     @Override
     public AssessmentStatusVO getStatus(Long userId) {
         AssessmentStatusVO vo = new AssessmentStatusVO();
-        vo.setHasProfile(userProfileService.getProfileVO(userId) != null);
+        UserProfileVO profile = userProfileService.getProfileVO(userId);
+        vo.setHasProfile(profile != null);
+        vo.setDefaultLanguage(profile == null ? AssessmentLanguage.JAVA.getTag()
+                : AssessmentLanguage.fromPreferredLanguage(profile.getPreferredLanguage()).getTag());
 
         QueryWrapper<AssessmentRecord> inProgressWrapper = new QueryWrapper<>();
-        inProgressWrapper.eq("user_id", userId).eq("status", 0).orderByDesc("id").last("LIMIT 1");
-        AssessmentRecord inProgress = this.baseMapper.selectOne(inProgressWrapper);
-        vo.setInProgressRecordId(inProgress == null ? null : inProgress.getId());
+        inProgressWrapper.select("id", "language", "answer_json").eq("user_id", userId).eq("status", 0)
+                .orderByDesc("id");
+        List<AssessmentRecord> drafts = this.baseMapper.selectList(inProgressWrapper);
+        vo.setInProgressRecordId(drafts.isEmpty() ? null : drafts.get(0).getId());
+        Map<AssessmentLanguage, AssessmentRecord> draftsByLanguage = latestByLanguage(drafts);
 
         QueryWrapper<AssessmentRecord> finishedWrapper = new QueryWrapper<>();
-        finishedWrapper.eq("user_id", userId).eq("status", 1);
-        vo.setHasFinishedAssessment(this.baseMapper.selectCount(finishedWrapper) > 0);
+        finishedWrapper.select("id", "language").eq("user_id", userId).eq("status", 1)
+                .orderByDesc("update_time", "id");
+        Map<AssessmentLanguage, AssessmentRecord> resultsByLanguage = latestByLanguage(this.baseMapper.selectList(finishedWrapper));
+        vo.setHasFinishedAssessment(!resultsByLanguage.isEmpty());
+        vo.setLanguages(Arrays.stream(AssessmentLanguage.values()).map(language -> {
+            AssessmentRecord draft = draftsByLanguage.get(language);
+            AssessmentRecord result = resultsByLanguage.get(language);
+            return new AssessmentStatusVO.LanguageStatus(language.getTag(), language.getName(), language.totalQuestions(),
+                    draft == null ? null : draft.getId(),
+                    draft == null ? 0 : parseAnswers(draft.getAnswerJson()).size(),
+                    result == null ? null : result.getId());
+        }).toList());
 
         QueryWrapper<UserSkillProfile> skillWrapper = new QueryWrapper<>();
         skillWrapper.eq("user_id", userId);
         vo.setHasSkillProfile(skillProfileMapper.selectCount(skillWrapper) > 0);
         return vo;
+    }
+
+    private AssessmentLanguage requireLanguage(String value) {
+        return AssessmentLanguage.find(value)
+                .orElseThrow(() -> new BusinessException(ErrorCode.PARAMS_ERROR, "不支持该测评语言"));
+    }
+
+    private void filterByLanguage(QueryWrapper<AssessmentRecord> query, AssessmentLanguage language) {
+        query.and(scope -> {
+            scope.eq("language", language.getTag());
+            if (language == AssessmentLanguage.JAVA) {
+                scope.or().isNull("language").or().eq("language", "");
+            }
+        });
+    }
+
+    private Map<AssessmentLanguage, AssessmentRecord> latestByLanguage(List<AssessmentRecord> newestFirst) {
+        Map<AssessmentLanguage, AssessmentRecord> records = new EnumMap<>(AssessmentLanguage.class);
+        for (AssessmentRecord record : newestFirst) {
+            records.putIfAbsent(AssessmentLanguage.byTag(record.getLanguage()), record);
+        }
+        return records;
     }
 
     // ==================== 自适应状态机 ====================
@@ -340,7 +401,7 @@ public class AssessmentServiceImpl extends ServiceImpl<AssessmentRecordMapper, A
      */
     private AssessmentQuestion selectQuestion(AssessmentRecord record, NextTarget target,
                                               List<Long> answeredIds, int slotIndex) {
-        String language = record.getLanguage();
+        String language = AssessmentLanguage.byTag(record.getLanguage()).getTag();
         List<AssessmentQuestion> candidates = queryCandidates(record.getAssessmentId(), language, target, target.difficulty, answeredIds);
         if (candidates.isEmpty()) {
             for (String adj : adjacentDifficulties(target.difficulty)) {
@@ -484,7 +545,8 @@ public class AssessmentServiceImpl extends ServiceImpl<AssessmentRecordMapper, A
      * 最后一题收尾：计算掌握度 → 写能力画像 → 生成 AI 摘要 → 记录完成状态
      */
     private void finishAssessment(AssessmentRecord record, List<AssessmentAnswerItem> answers) {
-        List<ThemeResultVO> themeResults = calcThemeResults(answers, AssessmentLanguage.byTag(record.getLanguage()));
+        AssessmentLanguage language = AssessmentLanguage.byTag(record.getLanguage());
+        List<ThemeResultVO> themeResults = calcThemeResults(answers, language);
         int totalScore = calcTotalScore(answers);
         record.setScore(totalScore);
         record.setDuration((int) Duration.between(record.getCreateTime(), LocalDateTime.now()).getSeconds());
@@ -494,6 +556,10 @@ public class AssessmentServiceImpl extends ServiceImpl<AssessmentRecordMapper, A
         // 能力画像（skills/radar/summary）
         try {
             UserProfileVO profile = userProfileService.getProfileVO(record.getUserId());
+            if (profile != null && AssessmentLanguage.fromPreferredLanguage(profile.getPreferredLanguage()) != language) {
+                profile = null;
+            }
+            record.setSummary(aiJudgeService.generateSummary(profile, themeResults, totalScore));
             QueryWrapper<UserSkillProfile> wrapper = new QueryWrapper<>();
             wrapper.eq("user_id", record.getUserId());
             UserSkillProfile skillProfile = skillProfileMapper.selectOne(wrapper);
@@ -503,7 +569,7 @@ public class AssessmentServiceImpl extends ServiceImpl<AssessmentRecordMapper, A
             }
             skillProfile.setSkillsJson(JSONUtil.toJsonStr(buildSkills(themeResults)));
             skillProfile.setRadarJson(JSONUtil.toJsonStr(buildRadar(themeResults)));
-            skillProfile.setSummary(aiJudgeService.generateSummary(profile, themeResults, totalScore));
+            skillProfile.setSummary(record.getSummary());
             if (skillProfile.getId() == null) {
                 skillProfileMapper.insert(skillProfile);
             } else {
@@ -530,10 +596,13 @@ public class AssessmentServiceImpl extends ServiceImpl<AssessmentRecordMapper, A
             log.error("测评后路线调整失败, userId: {}, recordId: {}", record.getUserId(), record.getId(), e);
         }
 
-        // 自动更新学习路线：按画像偏好语言/方向生成知识树路线（旧路线归档；掌握度初始化已在上一步完成）
+        // 首次为当前学习目标生成路线，已有路线继续由掌握度更新。
         try {
             UserProfileVO profile = userProfileService.getProfileVO(record.getUserId());
-            if (profile != null && StringUtils.isNotBlank(profile.getPreferredLanguage())) {
+            if (profile != null && StringUtils.isNotBlank(profile.getPreferredLanguage())
+                    && AssessmentLanguage.fromPreferredLanguage(profile.getPreferredLanguage()) == language
+                    && learningPathService.count(new QueryWrapper<LearningPath>()
+                            .eq("user_id", record.getUserId()).eq("status", "active")) == 0) {
                 learningPathService.generateTemplatePath(record.getUserId(),
                         profile.getPreferredLanguage(),
                         StringUtils.defaultIfBlank(profile.getTargetDirection(), "综合学习"));
@@ -567,13 +636,7 @@ public class AssessmentServiceImpl extends ServiceImpl<AssessmentRecordMapper, A
         return skills;
     }
 
-    private String getSummary(Long userId, List<ThemeResultVO> themeResults, Integer totalScore) {
-        QueryWrapper<UserSkillProfile> wrapper = new QueryWrapper<>();
-        wrapper.eq("user_id", userId);
-        UserSkillProfile skillProfile = skillProfileMapper.selectOne(wrapper);
-        if (skillProfile != null && StringUtils.isNotBlank(skillProfile.getSummary())) {
-            return skillProfile.getSummary();
-        }
+    private String buildSummary(List<ThemeResultVO> themeResults, Integer totalScore) {
         // 画像缺失时的模板兜底
         ThemeResultVO best = null;
         ThemeResultVO worst = null;
@@ -697,6 +760,8 @@ public class AssessmentServiceImpl extends ServiceImpl<AssessmentRecordMapper, A
             fresh.setStatus(record.getStatus());
             fresh.setDuration(record.getDuration());
             fresh.setResultJson(record.getResultJson());
+            fresh.setSummary(record.getSummary());
+            fresh.setLanguage(record.getLanguage());
             boolean retried = this.updateById(fresh);
             if (!retried) {
                 throw new BusinessException(ErrorCode.OPERATION_ERROR, "提交冲突，请重试");

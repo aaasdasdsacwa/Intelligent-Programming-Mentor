@@ -16,6 +16,10 @@ public class AssessmentResultVO implements Serializable {
 
     private String title;
 
+    private String language;
+
+    private String languageName;
+
     /** 总分 0-100 */
     private Integer totalScore;
 

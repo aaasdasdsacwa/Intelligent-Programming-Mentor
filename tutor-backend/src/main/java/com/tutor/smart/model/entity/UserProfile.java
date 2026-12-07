@@ -28,6 +28,8 @@ public class UserProfile implements Serializable {
 
     private String preferredLanguage;
 
+    private String learningTargetsJson;
+
     private String learningGoal;
 
     private Integer weeklyStudyHours;

@@ -47,6 +47,12 @@ const routes = [
                 component: () => import('../views/ability/Assessment.vue'),
                 meta: { title: '能力评估', activeMenu: '/workspace/ability/assessment' }
             },
+            {
+                path: 'ability/settings',
+                name: 'LearningSettings',
+                component: () => import('../views/ability/LearningSettings.vue'),
+                meta: { title: '学习设置', activeMenu: '/workspace/ability/settings' }
+            },
             // ── 4. 学习中心 ──
             {
                 path: 'study/knowledge',

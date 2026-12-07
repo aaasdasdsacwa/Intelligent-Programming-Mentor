@@ -18,7 +18,7 @@ public interface AssessmentService extends IService<AssessmentRecord> {
     /**
      * 开始测评（有进行中记录则恢复返回）
      */
-    AssessmentStartVO start(HttpServletRequest request);
+    AssessmentStartVO start(String language, HttpServletRequest request);
 
     /**
      * 获取下一题（纯函数推导，幂等）
@@ -33,7 +33,7 @@ public interface AssessmentService extends IService<AssessmentRecord> {
     /**
      * 查询测评结果（recordId 传 "latest" 取最近一次已完成记录）
      */
-    AssessmentResultVO getResult(Long recordId, Long userId);
+    AssessmentResultVO getResult(Long recordId, String language, Long userId);
 
     /**
      * 查询测评状态聚合（首页引导横幅判定）

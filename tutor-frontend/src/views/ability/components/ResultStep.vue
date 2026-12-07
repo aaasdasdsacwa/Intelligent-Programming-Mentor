@@ -45,7 +45,7 @@ const fetchResult = async () => {
 
 watch(() => props.recordId, fetchResult, { immediate: true })
 
-const goProfile = () => router.push('/workspace/ability/profile')
+const goProfile = () => router.push({ name: 'AbilityProfile', query: { language: result.value?.language } })
 </script>
 
 <template>

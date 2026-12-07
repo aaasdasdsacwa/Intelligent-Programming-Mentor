@@ -39,8 +39,9 @@ public class AssessmentController {
      * 开始测评（有进行中记录则恢复返回）
      */
     @PostMapping("/start")
-    public BaseResponse<AssessmentStartVO> start(HttpServletRequest request) {
-        AssessmentStartVO startVO = assessmentService.start(request);
+    public BaseResponse<AssessmentStartVO> start(@RequestParam(value = "language", required = false) String language,
+                                                HttpServletRequest request) {
+        AssessmentStartVO startVO = assessmentService.start(language, request);
         return ResultUtils.success(startVO);
     }
 
@@ -74,7 +75,9 @@ public class AssessmentController {
      * 查询测评结果（recordId 传 "latest" 取最近一次已完成记录）
      */
     @GetMapping("/result")
-    public BaseResponse<AssessmentResultVO> result(@RequestParam(value = "recordId", required = false) String recordId, HttpServletRequest request) {
+    public BaseResponse<AssessmentResultVO> result(@RequestParam(value = "recordId", required = false) String recordId,
+                                                   @RequestParam(value = "language", required = false) String language,
+                                                   HttpServletRequest request) {
         Long userId = userService.getLoginUser(request).getId();
         Long rid = null;
         if (StringUtils.isNotBlank(recordId) && !"latest".equals(recordId)) {
@@ -84,7 +87,7 @@ public class AssessmentController {
                 throw new BusinessException(ErrorCode.PARAMS_ERROR, "recordId 不合法");
             }
         }
-        AssessmentResultVO resultVO = assessmentService.getResult(rid, userId);
+        AssessmentResultVO resultVO = assessmentService.getResult(rid, language, userId);
         return ResultUtils.success(resultVO);
     }
 

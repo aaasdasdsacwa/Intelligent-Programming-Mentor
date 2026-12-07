@@ -1,8 +1,10 @@
 package com.tutor.smart.model.vo;
 
+import com.tutor.smart.model.dto.LearningTarget;
 import lombok.Data;
 import java.io.Serializable;
 import java.time.LocalDateTime;
+import java.util.List;
 
 /**
  * 用户学习画像视图
@@ -20,6 +22,8 @@ public class UserProfileVO implements Serializable {
     private String currentLevel;
 
     private String preferredLanguage;
+
+    private List<LearningTarget> learningTargets;
 
     private String learningGoal;
 

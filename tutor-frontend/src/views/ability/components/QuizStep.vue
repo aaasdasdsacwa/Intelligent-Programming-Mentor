@@ -4,7 +4,8 @@ import axios from 'axios'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
 const props = defineProps({
-  recordId: { type: [Number, String], required: true }
+  recordId: { type: [Number, String], required: true },
+  languageName: { type: String, default: '' }
 })
 const emit = defineEmits(['finished', 'reset', 'exit'])
 
@@ -96,7 +97,7 @@ const handleExit = async () => {
   if (!feedback.value && canSubmit()) {
     try {
       await ElMessageBox.confirm('本题答案尚未提交。返回后可以继续已提交的测评进度。', '退出能力测评', {
-        confirmButtonText: '返回学习信息',
+        confirmButtonText: '返回语言选择',
         cancelButtonText: '继续答题',
         type: 'warning'
       })
@@ -136,6 +137,7 @@ defineExpose({ fetchNext })
             :format="() => `第 ${question.questionIndex} / ${question.totalCount} 题`"
         />
         <div class="progress-meta">
+          <span v-if="languageName">{{ languageName }} · </span>
           当前主题「{{ question.themeName }}」已答 {{ question.themeAnsweredCount }} / {{ question.themeTotalCount }} 题
         </div>
       </div>

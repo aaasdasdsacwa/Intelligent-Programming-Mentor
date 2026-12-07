@@ -34,6 +34,9 @@ public class AssessmentRecord implements Serializable {
     /** 测评结果明细 JSON（各主题得分） */
     private String resultJson;
 
+    /** 本次测评的评价摘要 */
+    private String summary;
+
     /** 用时（秒） */
     private Integer duration;
 

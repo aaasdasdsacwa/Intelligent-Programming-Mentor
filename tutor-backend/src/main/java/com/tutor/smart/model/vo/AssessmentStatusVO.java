@@ -2,6 +2,7 @@ package com.tutor.smart.model.vo;
 
 import lombok.Data;
 import java.io.Serializable;
+import java.util.List;
 
 /**
  * 测评状态聚合视图（首页引导横幅判定依据）
@@ -21,4 +22,17 @@ public class AssessmentStatusVO implements Serializable {
 
     /** 进行中测评记录 ID（无则 null） */
     private Long inProgressRecordId;
+
+    private String defaultLanguage;
+
+    private List<LanguageStatus> languages;
+
+    public record LanguageStatus(
+            String tag,
+            String name,
+            int totalQuestions,
+            Long inProgressRecordId,
+            int answeredCount,
+            Long latestResultRecordId
+    ) {}
 }

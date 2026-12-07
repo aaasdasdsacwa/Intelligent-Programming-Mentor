@@ -25,7 +25,7 @@ const links = [
 
 const groups = [
   { key: 'ability', label: '能力中心', icon: DataAnalysis, pages: [
-    ['profile', '能力画像'], ['mastery', '知识点掌握度'], ['assessment', '能力评估']
+    ['profile', '能力画像'], ['mastery', '知识点掌握度'], ['assessment', '能力评估'], ['settings', '学习设置']
   ] },
   { key: 'study', label: '学习中心', icon: Reading, pages: [
     ['knowledge', '知识体系'], ['courses', '课程中心']

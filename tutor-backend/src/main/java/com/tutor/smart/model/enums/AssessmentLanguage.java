@@ -4,6 +4,7 @@ import lombok.Data;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * 测评语言枚举（5 种语言 × 各自主题，按语言出题/算分的唯一常量源）
@@ -96,19 +97,14 @@ public enum AssessmentLanguage {
      * 按画像中的偏好语言映射测评语言，未知时回退 Java
      */
     public static AssessmentLanguage fromPreferredLanguage(String preferredLanguage) {
-        if ("Python".equals(preferredLanguage)) {
-            return PYTHON;
-        }
-        if ("C++".equals(preferredLanguage)) {
-            return CPP;
-        }
-        if ("Go".equals(preferredLanguage)) {
-            return GO;
-        }
-        if ("JavaScript".equals(preferredLanguage)) {
-            return JAVASCRIPT;
-        }
-        return JAVA;
+        return find(preferredLanguage).orElse(JAVA);
+    }
+
+    public static Optional<AssessmentLanguage> find(String value) {
+        String language = value == null ? "" : value.trim();
+        return Arrays.stream(values())
+                .filter(l -> l.tag.equalsIgnoreCase(language) || l.name.equalsIgnoreCase(language))
+                .findFirst();
     }
 
     /**

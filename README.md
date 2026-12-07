@@ -148,8 +148,8 @@ Engine，在右侧黑色 JSON 配置中将 registry-mirrors 修改为国内目�
 3. 数据库初始化
 
 - 在您的 MySQL 中创建名为 smart_tutor 的数据库。
-- 新库按顺序执行 `db/init_db.sql`、`db/phase2_tables.sql` 至 `db/phase7_tables.sql`、`db/expand_coding_problems.sql` 和 `db/phase8_judge_and_strengthen.sql`。初始化后共有 45 道自带编程题，每题一个公开样例及两个隐藏测试点。
-- 已有阶段 7 的数据库只需执行 `db/phase8_judge_and_strengthen.sql`，再重启后端。初始化脚本会清空题库，仅用于新库；新增迁移允许重复执行。
+- 新库按顺序执行 `db/init_db.sql`、`db/phase2_tables.sql` 至 `db/phase7_tables.sql`、`db/expand_coding_problems.sql`、`db/phase8_judge_and_strengthen.sql` 和 `db/phase9_ability_settings.sql`。初始化后共有 45 道自带编程题，每题一个公开样例及两个隐藏测试点。
+- 已有数据库按顺序执行尚未运行的阶段迁移，再重启后端。已经完成阶段 8 的数据库执行 `db/phase9_ability_settings.sql` 即可。初始化脚本仅用于新库。
 
 4. 启动后端项目
 
